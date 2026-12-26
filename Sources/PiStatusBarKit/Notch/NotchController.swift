@@ -178,9 +178,9 @@ final class NotchController: NSObject {
             bar = screen.safeAreaInsets.top
             notch = screen.frame.width - left.width - right.width
         }
-        // In place of a notch it only has to hold the bot, whatever the menu bar's height.
-        if notch == 0 { bar = NotchRules.capsuleHeight }
-        content.setOpen(isOpen, hovered: isHovered, barHeight: bar)
+        let capsule = notch == 0 && !isOpen
+        if notch == 0 { bar = NotchRules.capsuleHeight(menuBar: screen.frame.maxY - screen.visibleFrame.maxY) }
+        content.setOpen(isOpen, hovered: isHovered, capsule: capsule, barHeight: bar)
         settle()
         // Over a full-screen app only while there is a question to answer.
         let spaces: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
@@ -197,8 +197,10 @@ final class NotchController: NSObject {
                 c.duration = 0.25
                 c.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.3, 1)
                 panel.animator().setFrame(frame, display: true)
+                content.setMargins(capsule: capsule, animated: true)
             }
         } else {
+            content.setMargins(capsule: capsule, animated: false)
             // Replaces a resize still under way, which would win over setFrame.
             NSAnimationContext.runAnimationGroup { c in
                 c.duration = 0

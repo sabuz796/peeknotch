@@ -56,6 +56,8 @@ final class NotchView: NSView {
     private let empty = panelLabel("No Pi sessions", color: .secondaryLabelColor)
     private let body = NSStackView()
     private var stripHeight: NSLayoutConstraint!
+    private var markLeading: NSLayoutConstraint!
+    private var countTrailing: NSLayoutConstraint!
     private var commandHeight: NSLayoutConstraint!
     private static let inner = NotchRules.openWidth - 32
     private static let commandMax: CGFloat = 150
@@ -85,6 +87,9 @@ final class NotchView: NSView {
         for v in [header, session, question, list, empty] as [NSView] { body.addArrangedSubview(v) }
         [strip, body].forEach(addSubview)
         stripHeight = strip.heightAnchor.constraint(equalToConstant: 24)
+        markLeading = mark.leadingAnchor.constraint(equalTo: strip.leadingAnchor)
+        countTrailing = count.trailingAnchor.constraint(equalTo: strip.trailingAnchor)
+        setMargins(capsule: false, animated: false)
         NSLayoutConstraint.activate([
             strip.topAnchor.constraint(equalTo: topAnchor),
             strip.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -92,7 +97,7 @@ final class NotchView: NSView {
             stripHeight,
             mark.widthAnchor.constraint(equalToConstant: BotShape.canvas),
             mark.heightAnchor.constraint(equalToConstant: BotShape.canvas),
-            mark.leadingAnchor.constraint(equalTo: strip.leadingAnchor, constant: 9),
+            markLeading,
             mark.centerYAnchor.constraint(equalTo: strip.centerYAnchor),
             settings.centerXAnchor.constraint(equalTo: mark.centerXAnchor),
             settings.centerYAnchor.constraint(equalTo: strip.centerYAnchor),
@@ -104,7 +109,7 @@ final class NotchView: NSView {
             back.centerYAnchor.constraint(equalTo: strip.centerYAnchor),
             dashboard.trailingAnchor.constraint(equalTo: strip.trailingAnchor, constant: -8),
             dashboard.centerYAnchor.constraint(equalTo: strip.centerYAnchor),
-            count.trailingAnchor.constraint(equalTo: strip.trailingAnchor, constant: -12),
+            countTrailing,
             count.centerYAnchor.constraint(equalTo: strip.centerYAnchor),
             body.topAnchor.constraint(equalTo: strip.bottomAnchor),
             body.centerXAnchor.constraint(equalTo: centerXAnchor),
@@ -129,9 +134,9 @@ final class NotchView: NSView {
         return body.fittingSize.height
     }
 
-    func setOpen(_ open: Bool, hovered: Bool, barHeight: CGFloat) {
+    func setOpen(_ open: Bool, hovered: Bool, capsule: Bool, barHeight: CGFloat) {
         stripHeight.constant = barHeight
-        layer?.cornerRadius = open ? 22 : 10
+        layer?.cornerRadius = open ? 22 : capsule ? 13 : 10
         body.isHidden = !open
         let many = list.sessionOrder.count > 1, none = list.sessionOrder.isEmpty
         header.isHidden = card == nil
@@ -144,6 +149,13 @@ final class NotchView: NSView {
         // Beside a question the list is there for the other sessions.
         list.isHidden = !hovered || !(asking ? many : card == nil && !none)
         empty.isHidden = !hovered || asking || card != nil || !none
+    }
+
+    // The closed capsule keeps the bot away from its edges; beside a real notch
+    // and in the open bar there is less to spare. Moves along with the window.
+    func setMargins(capsule: Bool, animated: Bool) {
+        (animated ? markLeading.animator() : markLeading).constant = capsule ? 21 : 9
+        (animated ? countTrailing.animator() : countTrailing).constant = capsule ? -22 : -12
     }
 
     func show(_ rows: [MenuPanelViewController.SessionRow]) {

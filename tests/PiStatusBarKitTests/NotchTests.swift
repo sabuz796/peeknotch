@@ -58,16 +58,23 @@ final class NotchTests: XCTestCase {
 
     func testFramesHugTheTopCentre() {
         let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
-        XCTAssertEqual(NotchRules.frame(screen: screen, barHeight: 25, notchWidth: 0, hasCount: false, openHeight: nil),
-                       CGRect(x: 700, y: 875, width: 40, height: 25), "just the bot")
-        XCTAssertEqual(NotchRules.frame(screen: screen, barHeight: 25, notchWidth: 0, hasCount: true, openHeight: nil),
-                       CGRect(x: 688, y: 875, width: 64, height: 25))
+        XCTAssertEqual(NotchRules.frame(screen: screen, barHeight: 30, notchWidth: 0, hasCount: false, openHeight: nil),
+                       CGRect(x: 688, y: 870, width: 64, height: 30), "just the bot")
+        XCTAssertEqual(NotchRules.frame(screen: screen, barHeight: 30, notchWidth: 0, hasCount: true, openHeight: nil),
+                       CGRect(x: 675, y: 870, width: 90, height: 30))
         XCTAssertEqual(NotchRules.frame(screen: screen, barHeight: 24, notchWidth: 0, hasCount: true, openHeight: 100),
                        CGRect(x: 520, y: 776, width: 400, height: 124))
         XCTAssertEqual(NotchRules.frame(screen: screen, barHeight: 32, notchWidth: 200, hasCount: false, openHeight: nil),
                        CGRect(x: 580, y: 868, width: 280, height: 32), "40 pt on each side of a real notch")
         XCTAssertEqual(NotchRules.frame(screen: screen, barHeight: 32, notchWidth: 220, hasCount: false, openHeight: 100),
                        CGRect(x: 503, y: 768, width: 434, height: 132), "open: 107 pt on each side")
+    }
+
+    func testTheCapsuleIsAsTallAsTheMenuBar() {
+        XCTAssertEqual(NotchRules.capsuleHeight(menuBar: 30), 30)
+        XCTAssertEqual(NotchRules.capsuleHeight(menuBar: 37), 37)
+        XCTAssertEqual(NotchRules.capsuleHeight(menuBar: 24), 25, "never tighter than the bot needs")
+        XCTAssertEqual(NotchRules.capsuleHeight(menuBar: 0), 30, "a menu bar that hides itself")
     }
 
     // MARK: the answer file
