@@ -23,6 +23,7 @@ finished. No window to open. No dock icon. Nothing to keep in the foreground.
 | The panel, **Now** (click the bot in the menu bar, or **Dashboard** in the open notch bar) | Your live sessions, each with a small orb whose motion shows what it is doing, the ones waiting for you first, and today's tokens and cost |
 | The panel, **Dashboard** | Tokens for a time range, cost, sessions, active days, tokens per day, and a ranking of models, projects, languages or tools |
 | The notch bar (top centre, with or without a real notch) | The bot and how many sessions are working. Hover to see your sessions, and what Pi said last in each; it opens by itself with **Allow** and **Deny** when Pi wants to run a risky command |
+| Claude Code, next to Pi | Your Claude CLI and Claude app sessions in the same list, your plan's 5-hour and weekly limits, and confetti when one resets |
 | The Touch Bar (MacBook Pro with a Touch Bar) | The same bot in the Control Strip. Tap it to open a bar with the current session's status; tap that to jump to the session |
 | The **⋯** menu in the panel | The timer, text, Touch Bar and sound settings, Report a Bug, About and Quit |
 
@@ -133,10 +134,14 @@ The **⋯** button opens a menu with the settings and app actions. A click on th
   are only in the notch bar; with the bot in the menu bar you answer in the terminal.
 - **Menu Bar: Show Activity Text** and **Show Timer**: turn the label and the timer next to the bot
   on or off, while it is in the menu bar.
-- **When Pi Is Idle: Hide After 5 Minutes** (the default) takes the bot away after 5 minutes with nothing
+- **When Idle: Hide After 5 Minutes** (the default) takes the bot away after 5 minutes with nothing
   happening, even while Pi is still open, and brings it back when Pi works or asks you something. In the
   notch bar it only hides: rest the mouse where it was and your sessions open as before.
-  **Keep Showing Bot** leaves it there for as long as any Pi session is open.
+  **Keep Showing Bot** leaves it there for as long as any session is open.
+- **Show Sessions From**: Pi, the Claude CLI and the Claude app, each on or off. **Claude Limits: Show
+  Limits** and **Confetti at Reset** turn the two bars and the confetti on or off. Both sections only
+  appear where Claude Code has run.
+- **Open at Login** starts the app with your Mac (off by default). Pi starts the app by itself; Claude does not.
 - **Touch Bar** (only on a Mac with a Touch Bar): **Show in Touch Bar** puts the bot in the Control
   Strip or takes it away (on by default). **Show Activity Text** and **Show Timer** choose what the
   open bar shows next to the bot, separately from the menu bar.
@@ -157,6 +162,21 @@ Move the mouse over it to see every session, and click one for its card: the sta
 what it is doing now, and a button named after its terminal, such as **Open Ghostty**, that takes you
 there. With one session the card opens right away. Click the bot for the settings, or **Dashboard** for the panel. On a Mac without a notch it covers the middle of the menu bar, which can hide menus of an app that has many.
 
+**Claude Code.** Sessions in the Claude CLI and in the Claude app's Code tab show up next to Pi's, each with
+its own logo. Click one to open it in the Claude app, or to bring its terminal to the front. Below the sessions are your
+plan's 5-hour and weekly limits: how much is used, and when each starts over. While a limit is used up, the closed
+notch bar counts down to the reset. When a limit resets, the notch bar says so and confetti falls; if you
+are away, it waits until you are back.
+
+- There is no login in this app, and it never sees yours. It reads the small status files Claude Code keeps in
+  `~/.claude/sessions` and, for the Dashboard, the session files in `~/.claude/projects`. Those hold your
+  conversations too, but only numbers and names are taken from them: tokens, days, models, tools, project folders
+  and lines per language. What was said is never saved or shown. It changes nothing in `~/.claude`.
+- For the limits it runs `claude -p "/usage"` every few minutes, which uses none of your limit. This needs the
+  `claude` command, signed in to a paid plan. Without it, the bars stay hidden.
+- Neither is a fixed interface of Claude Code, so an update can hide the sessions or the bars until this app catches up.
+- Allow and Deny work for Pi only.
+
 **Risky commands.** Pi asks before it runs a recursive `rm`, `sudo`, or `chmod`/`chown` with `777`. The
 question appears in the terminal and in the notch bar at once, with the full command. Answer in either
 place; the other one closes. Esc in the terminal means no. Good to know:
@@ -175,10 +195,13 @@ the close box to fold it back. macOS normally shows the Touch Bar only for the a
 this uses private Touch Bar calls, the same ones other Touch Bar tools use. If a macOS update
 removes them, the Touch Bar bot goes away and the rest of the app keeps working.
 
-The **Dashboard** reads your Pi session history and shows totals for Today, 7 days, 30 days or all time:
+The **Dashboard** reads your Pi and Claude Code session history and shows totals for Today, 7 days, 30 days or all time:
 tokens used, cost, sessions, active days, tokens per day, and a ranking by model, project, language
 or tool. Subagent runs add their tokens and cost but do not count as sessions of their own. It reads
 the history in the background and caches the result, so opening it is fast.
+
+With both agents on, **All** adds them up: orange is Claude, blue is Pi, and hovering a day or a row gives each
+one's part. **Claude** and **Pi** show one alone. Cost is Pi's only, because a Claude plan has no price per token.
 
 ## 🌀 Thinking words
 
@@ -197,7 +220,8 @@ list. If the number of words changes, update the count in `testSpinnerWordListIs
 
 ## How it works
 
-Two small programs, talking through files. No server, no network, no ports.
+Two small programs, talking through files. No server, no ports. The app itself never goes online; for
+Claude's limits it runs the `claude` command, which asks Anthropic.
 
 ```
   Pi (running your agent)
@@ -222,10 +246,11 @@ once, and there is nothing to install on a server or keep in sync. The state fol
 your user account (0700), so other accounts on the machine cannot read your session files or the
 log.
 
-The app also looks after itself: it quits when no Pi process is left. With **Hide After 5 Minutes** on, the
+The app also looks after itself: it quits when no Pi process is left, unless
+it follows Claude Code too: nothing would start it again, so then it stays, hidden. With **Hide After 5 Minutes** on, the
 bot goes away after 5 minutes in which no session is working or waiting for you (counted from when you
 last opened the app or changed a setting). In the notch bar the app keeps running, hidden, so the mouse
-can still open it; in the menu bar it quits. The Pi extension brings it back
+can still open it; in the menu bar it quits, or hides if it follows Claude Code. The Pi extension brings it back
 the moment Pi starts a run or asks you something. It will not start a second copy of itself, and it cleans up session files belonging to processes that are gone.
 
 ## If something looks wrong
@@ -237,7 +262,7 @@ the moment Pi starts a run or asks you something. It will not start a second cop
 | The icon is missing after an app update | The app copies the extension again on every version change. Launch the app once and start a new Pi session. |
 | No sound | Check the two sound settings in the panel's ⋯ menu. A session seen for the very first time never makes a sound, so opening the app does not replay what is happening now. |
 | The app will not quit | An open panel keeps the app alive. Close it and it exits a few seconds later. |
-| The Dashboard shows zero | The Dashboard reads Pi's session history from `~/.pi/agent/sessions`. It needs at least one finished session to show anything. |
+| The Dashboard shows zero | The Dashboard reads Pi's session history from `~/.pi/agent/sessions` and Claude Code's from `~/.claude/projects`, for the agents that are on under **Show Sessions From**. It needs at least one finished session to show anything. |
 
 The app keeps a log of its own decisions in the macOS system log, if you ever need to look:
 
@@ -283,12 +308,14 @@ land untested.
 | `Sources/PiStatusBarKit/AppPaths.swift` | The state directory layout the app and the extension share |
 | `Sources/PiStatusBarKit/StatusController.swift` | Status item, session polling, which state the bot plays |
 | `Sources/PiStatusBarKit/StatusController+Panel.swift` | Opening and closing the panel, session order, the settings |
+| `Sources/PiStatusBarKit/StatusController+Claude.swift` | Following Claude Code: its sessions, limits, resets, and Open at Login |
 | `Sources/PiStatusBarKit/SessionRules.swift` | The rules for what counts as alive, stale or finished |
 | `Sources/PiStatusBarKit/SessionReading.swift` | What one session means: effective state, glyphs, labels, cues, lead selection |
 | `Sources/PiStatusBarKit/SpinnerWords.swift` | The words shown while Pi thinks, one per line; edit the list to change them |
 | `Sources/PiStatusBarKit/Bot/` | The menu bar bot: its motion (`BotEngine`), its shape (`BotShape`) and the view (`BotView`); `AnimatedView` stops any mark nobody can see |
 | `Sources/PiStatusBarKit/Orbs/` | The orb on each session row: `OrbCore` is Thinking Orbs, unchanged, and `OrbView` draws it |
 | `Sources/PiStatusBarKit/Notch/` | The notch bar: its rules (`NotchRules`), its window (`NotchController`) and its contents (`NotchView`) |
+| `Sources/PiStatusBarKit/Claude/` | Reading Claude's session files (`ClaudeSessions`) and limits (`ClaudeUsage`), the two bars (`ClaudeLimitsView`) and the confetti |
 | `Sources/PiStatusBarKit/TouchBar.swift` | The Touch Bar bot: the private Control Strip calls, the hardware check, the bar it opens |
 | `Sources/PiStatusBarKit/MenuPanel.swift` | The panel: the Now/Dashboard switch, session rows, the ⋯ menu |
 | `Sources/PiStatusBarKit/Sounds.swift` | The two notification sounds and when they fire |

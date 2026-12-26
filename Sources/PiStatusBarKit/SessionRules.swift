@@ -13,7 +13,7 @@ import Darwin
 // than trusting the writer.
 private let maxSaneClock: Double = 4_102_444_800 // 2100-01-01
 
-private func saneSeconds(_ value: Any?) -> Double {
+func saneSeconds(_ value: Any?) -> Double {
     // JSON booleans bridge to NSNumber too; a boolean is not a timestamp.
     guard let n = value as? NSNumber, String(cString: n.objCType) != "c" else { return 0 }
     let d = n.doubleValue
@@ -64,6 +64,8 @@ struct Session {
     var request: PermissionRequest?
     var ts: Double
     var eff: String = "" // the derived state, set by the app
+    var source = SessionSource.pi
+    var claudeLink: URL? // opens it in the Claude app
 
     init(json o: [String: Any], id: String) {
         self.id = id
@@ -189,11 +191,12 @@ enum SessionRules {
 
     // In the notch bar an idle bot only hides, so the mouse can still find it.
     // The menu bar has nothing to find: there the app quits, and the extension
-    // relaunches it on the next run or prompt.
+    // relaunches it on the next run or prompt. Nothing relaunches it for
+    // Claude, so while it follows Claude it stays and only hides.
     enum Presence { case show, hide, quit }
-    static func presence(piOpen: Bool, idle: Bool, inNotch: Bool) -> Presence {
-        if !piOpen { return .quit }
-        return !idle ? .show : inNotch ? .hide : .quit
+    static func presence(open: Bool, idle: Bool, inNotch: Bool, followsClaude: Bool) -> Presence {
+        if !open && !followsClaude { return .quit }
+        return !idle ? .show : inNotch || followsClaude ? .hide : .quit
     }
 
     // Kernel start times and the extension's whole-second timestamp can differ
@@ -267,7 +270,8 @@ enum SessionRules {
 
     // Reads the state directory. Only files whose mtime changed are parsed
     // again; ids whose file vanished come back in `removed`.
-    static func loadSessions(stateDir: String, mtimes: inout [String: Date]) -> (sessions: [String: Session], removed: [String]) {
+    static func loadSessions(stateDir: String, mtimes: inout [String: Date],
+                             parse: ([String: Any], String) -> Session? = { Session(json: $0, id: $1) }) -> (sessions: [String: Session], removed: [String]) {
         let fm = FileManager.default
         let files = stateFileNames(stateDir: stateDir)
         let present = Set(files)
@@ -292,7 +296,7 @@ enum SessionRules {
                 continue
             }
             let id = (f as NSString).deletingPathExtension
-            loaded[id] = Session(json: o, id: id)
+            if let s = parse(o, id) { loaded[s.id] = s }
         }
         return (loaded, removed)
     }

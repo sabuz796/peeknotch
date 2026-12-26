@@ -50,6 +50,9 @@ enum LanguageMarks {
     ]
     static let modelSymbol = "cpu"
 
+    // Pi's own logo, not a model's: three colours, so never tinted.
+    static var pi: Mark? { load("models/pi") }
+
     private static var loadCache: [String: Mark] = [:]
     private static var tintCache: [String: NSImage] = [:]
 

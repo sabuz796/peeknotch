@@ -97,11 +97,11 @@ enum NotchRules {
     static func capsuleHeight(menuBar: CGFloat) -> CGFloat { menuBar > 0 ? max(menuBar, 25) : 30 }
 
     // Top centre of the screen: a capsule for the bot, and the count when there
-    // is one. Around a real notch the two sit on either side;
+    // is one, or the wider countdown to Claude's next limit. Around a real notch the two sit on either side;
     // open, there is room for the Dashboard button beside it.
-    static func frame(screen: CGRect, barHeight: CGFloat, notchWidth: CGFloat, hasCount: Bool,
+    static func frame(screen: CGRect, barHeight: CGFloat, notchWidth: CGFloat, hasCount: Bool, isWide: Bool = false,
                       openHeight: CGFloat?) -> CGRect {
-        let closed = notchWidth > 0 ? notchWidth + 80 : hasCount ? 90 : 64
+        let closed = notchWidth > 0 ? notchWidth + (isWide ? 150 : 80) : isWide ? 124 : hasCount ? 90 : 64
         let width = openHeight == nil ? closed : max(openWidth, notchWidth + 214)
         let height = barHeight + (openHeight ?? 0)
         return CGRect(x: (screen.midX - width / 2).rounded(), y: screen.maxY - height, width: width, height: height)

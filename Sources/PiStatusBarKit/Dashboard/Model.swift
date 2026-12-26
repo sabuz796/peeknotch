@@ -67,7 +67,17 @@ enum StatsRange: String, Codable, CaseIterable {
     }
 }
 
+// Whose transcripts a number comes from.
+enum Agent: String, Codable, CaseIterable {
+    case claude, pi
+    var label: String { self == .claude ? "Claude" : "Pi" }
+}
+
 struct FileContribution: Codable, Equatable {
+    var agent = Agent.pi
+    // Claude writes one reply as several lines, each with the reply's full
+    // usage. The id of the last one counted, so the rest of its lines are not.
+    var lastReply: String?
     var cwd = ""
     // A subagent run: its header names a parentSession. It adds tokens and
     // cost but is not a session of its own.
@@ -95,17 +105,20 @@ struct RankedEntry: Codable, Equatable {
     var tokens: Int
     var cost: Double
     var count: Int
+    var claude = 0 // of the tokens, or of a tool's count
 }
 
 struct DayUsage: Codable, Equatable {
     var day: String
     var tokens: Int
     var cost: Double
+    var claude = 0 // of the tokens
 }
 
 struct LanguageEntry: Codable, Equatable {
     var name: String
     var lines: Int
+    var claude = 0
 }
 
 struct DashboardSnapshot: Codable, Equatable {
@@ -117,7 +130,16 @@ struct DashboardSnapshot: Codable, Equatable {
     var projects: [RankedEntry] = []
     var languages: [LanguageEntry] = []
     var tools: [RankedEntry] = []
-    var metric: Metric { Metric(costTotal: cost.total) }
+    // Which agents are followed, and the one picked; nil is all of them.
+    var agents: Set<Agent> = [.pi]
+    var shown: Agent?
+    var claudeTokens = 0
+    // Every followed agent's, whichever is picked.
+    var today = TokenTotals(), todayCost = CostTotals()
+
+    var showsBoth: Bool { shown == nil && agents.count > 1 }
+    // A Claude plan has no price per token, so with Claude in it a list ranks by tokens.
+    var metric: Metric { shown ?? agents.first == .pi && !showsBoth ? Metric(costTotal: cost.total) : .tokens }
 }
 
 enum Metric: String, Codable {
@@ -126,9 +148,10 @@ enum Metric: String, Codable {
 }
 
 struct DashboardCache: Codable {
-    var version = 3
+    var version = 4
     var timeZoneIdentifier: String
     var range: StatsRange = .all
+    var shown: Agent?
     var savedAt: Date
     var cursors: [String: FileCursor]
     var contributions: [String: FileContribution]

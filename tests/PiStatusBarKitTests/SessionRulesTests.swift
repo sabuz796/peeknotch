@@ -263,10 +263,17 @@ final class SessionRulesTests: XCTestCase {
     }
 
     func testAnIdleBotHidesInTheNotchAndQuitsInTheMenuBar() {
-        XCTAssertEqual(SessionRules.presence(piOpen: true, idle: false, inNotch: true), .show)
-        XCTAssertEqual(SessionRules.presence(piOpen: true, idle: false, inNotch: false), .show)
-        XCTAssertEqual(SessionRules.presence(piOpen: true, idle: true, inNotch: true), .hide)
-        XCTAssertEqual(SessionRules.presence(piOpen: true, idle: true, inNotch: false), .quit)
-        XCTAssertEqual(SessionRules.presence(piOpen: false, idle: false, inNotch: true), .quit)
+        func presence(_ open: Bool, _ idle: Bool, _ inNotch: Bool, claude: Bool = false) -> SessionRules.Presence {
+            SessionRules.presence(open: open, idle: idle, inNotch: inNotch, followsClaude: claude)
+        }
+        XCTAssertEqual(presence(true, false, true), .show)
+        XCTAssertEqual(presence(true, false, false), .show)
+        XCTAssertEqual(presence(true, true, true), .hide)
+        XCTAssertEqual(presence(true, true, false), .quit)
+        XCTAssertEqual(presence(false, false, true), .quit)
+        // Nothing starts the app again for Claude, so it waits.
+        XCTAssertEqual(presence(true, true, false, claude: true), .hide)
+        XCTAssertEqual(presence(false, true, true, claude: true), .hide)
+        XCTAssertEqual(presence(false, false, false, claude: true), .show)
     }
 }

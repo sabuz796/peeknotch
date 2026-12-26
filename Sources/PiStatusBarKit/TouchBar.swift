@@ -147,7 +147,7 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
     // What the open bar says: the activity and the timer, each only if its
     // setting is on. No session name: the bar is too short to spend on it.
     static func text(activity: String?, elapsed: String, showText: Bool, showTimer: Bool) -> String {
-        guard let activity else { return showText ? "No Pi sessions" : "" }
+        guard let activity else { return showText ? "No sessions" : "" }
         return SessionReading.joined([showText ? activity : "", showTimer ? elapsed : ""], separator: "   ")
     }
 

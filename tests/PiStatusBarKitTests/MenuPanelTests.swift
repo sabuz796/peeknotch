@@ -26,7 +26,7 @@ final class MenuPanelTests: XCTestCase {
     private func row(_ id: String, _ bot: BotState, _ activity: String, _ elapsed: String,
                      name: String? = nil, focusHint: String = "",
                      badge: BotBadge? = nil, orb: OrbState = .idle) -> MenuPanelViewController.SessionRow {
-        (bot, name ?? id, activity, elapsed, id, focusHint, badge, orb)
+        (bot, name ?? id, activity, elapsed, id, focusHint, badge, orb, false)
     }
 
     // MARK: panelRows

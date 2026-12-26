@@ -40,12 +40,24 @@ _Avoid_: island, overlay, popup
 One session up close in the notch bar: the start of Pi's latest reply, what it is doing now, and a button that opens its terminal. Shown for the session picked from the list, or at once when there is only one.
 _Avoid_: detail view, popover, preview
 
+**Limit**:
+How much of the Claude plan's 5-hour or weekly allowance is used, and when it starts over. Asked from the `claude` command, shown under the sessions.
+_Avoid_: quota, usage, budget
+
+**Reset**:
+The moment a limit starts over: its time has passed and Claude reports the next one. Told once, when someone is there to see it.
+_Avoid_: refresh, renewal
+
 **Now view**:
 The panel view of the live sessions, one row each, waiting first, then working, then idle, ties by recency, with today's totals beneath.
 _Avoid_: session list, home
 
+**Agent**:
+Who did the work a number stands for: Pi, or Claude Code (CLI and app together). Each has one colour wherever it is counted.
+_Avoid_: source, provider
+
 **Dashboard**:
-The panel view of usage over a chosen range: tokens, days, and the ranked models, projects, languages and tools. Built from Pi's session transcripts and kept in the dashboard cache, never from state files.
+The panel view of usage over a chosen range: tokens, days, and the ranked models, projects, languages and tools. For one **agent** or all together. Built from Pi's and Claude Code's session transcripts and kept in the dashboard cache, never from state files.
 _Avoid_: stats, usage tab
 
 **Reported state**:

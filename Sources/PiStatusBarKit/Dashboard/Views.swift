@@ -4,9 +4,14 @@ import Cocoa
 // appearance and are meant for text, so painting one as a block yields a light
 // slab in dark mode with no room for text on top of it.
 enum Palette {
-    static let trackFill = dynamic(light: NSColor(white: 0, alpha: 0.07), dark: NSColor(white: 1, alpha: 0.09))
     static let emptyTick = dynamic(light: NSColor(white: 0, alpha: 0.18), dark: NSColor(white: 1, alpha: 0.22))
-    static let peakFill = NSColor.controlAccentColor
+
+    // A colour always means the same agent, alone or together.
+    static func fill(_ agent: Agent) -> NSColor { agent == .claude ? .claude : .pi }
+    // Behind a row's text, so faint enough to read it.
+    static func rowFill(_ agent: Agent) -> NSColor {
+        dynamic(light: fill(agent).withAlphaComponent(0.34), dark: fill(agent).withAlphaComponent(0.42))
+    }
 
     static func dynamic(light: NSColor, dark: NSColor) -> NSColor {
         NSColor(name: nil) { appearance in
@@ -21,9 +26,24 @@ enum Format {
     // MARK: numbers
 
     static func tokens(_ n: Int) -> String {
+        if n >= 1_000_000_000 { return String(format: "%.1fB", Double(n) / 1_000_000_000) }
         if n >= 1_000_000 { return String(format: "%.1fM", Double(n) / 1_000_000) }
         if n >= 1_000 { return String(format: "%.1fK", Double(n) / 1_000) }
         return String(n)
+    }
+
+    // Claude's part of a length and then Pi's, with a gap between them. A part
+    // that exists is never too thin to see.
+    static func parts(of length: CGFloat, claude: Double, total: Double, gap: CGFloat = 2) -> [(x: CGFloat, width: CGFloat)] {
+        guard total > 0, claude > 0 else { return [(0, 0), (0, length)] }
+        guard claude < total, length > gap + 4 else { return [(0, length), (0, 0)] }
+        let first = min(max(2, CGFloat(claude / total) * (length - gap)), length - gap - 2)
+        return [(0, first), (first + gap, length - gap - first)]
+    }
+
+    // "Claude 3.9K\nPi 577", for a tooltip.
+    static func split(_ claude: Int, of total: Int, _ words: (Int) -> String) -> String {
+        "Claude \(words(claude))\nPi \(words(total - claude))"
     }
 
     static func count(_ n: Int) -> String { countFormatter.string(from: NSNumber(value: n)) ?? String(n) }
@@ -45,8 +65,6 @@ enum Format {
     static func listMagnitude(_ entry: RankedEntry, _ metric: Metric) -> Double {
         magnitude(entry.tokens, entry.cost, metric)
     }
-
-    static var dayKey: String { DayKey.key(Date()) }
 
     // Day keys are "2026-10-17"; an axis reads better as "17 Oct". Month
     // names stay English on purpose, like the keys themselves.
@@ -100,41 +118,46 @@ final class FlippedView: NSView {
     override var isFlipped: Bool { true }
 }
 
-// One row of a ranked list. The bar behind it is proportional to the value.
+// One row of a ranked list. The bar behind it is proportional to the value, and
+// split between the agents.
 // Only languages and models carry a mark: one that repeats on every row says
 // nothing.
 struct RankedRow {
     var label: String
     var text: String
     var magnitude: Double
+    var claude: Double // the part of the magnitude that is Claude's
+    var split: String // both parts in words, or ""
     var mark: LanguageMarks.Mark?
     var symbol: String?
 
-    init(_ label: String, _ text: String, _ magnitude: Double,
+    init(_ label: String, _ text: String, _ magnitude: Double, claude: Int = 0, split: String = "",
          mark: LanguageMarks.Mark? = nil, symbol: String? = nil) {
         self.label = label
         self.text = text
         self.magnitude = magnitude
+        self.claude = Double(claude)
+        self.split = split
         self.mark = mark
         self.symbol = symbol
     }
 }
 
 final class RankedRowView: NSView {
-    private let bar = NSView()
+    private let bars = Agent.allCases.map { (agent: $0, view: NSView()) }
     private let icon = NSImageView()
     private let row: RankedRow
     private let fraction: CGFloat
-    private let leader: Bool
 
     init(row: RankedRow, fraction: CGFloat, leader: Bool) {
         self.row = row
         self.fraction = fraction
-        self.leader = leader
         super.init(frame: .zero)
-        bar.wantsLayer = true
-        bar.layer?.cornerRadius = 6
-        addSubview(bar)
+        for bar in bars {
+            bar.view.wantsLayer = true
+            addSubview(bar.view)
+        }
+        if !row.split.isEmpty { toolTip = row.split }
 
         let label = NSTextField(labelWithString: row.label)
         label.font = leader ? Format.rowTextStrong : Format.rowText
@@ -181,10 +204,7 @@ final class RankedRowView: NSView {
 
     // Layer colours are resolved once, so a light/dark switch reapplies them.
     private func applyColors() {
-        // Neutral bars; the accent marks only the leader, like the chart's peak.
-        bar.layer?.backgroundColor = leader
-            ? NSColor.controlAccentColor.withAlphaComponent(0.22).cgColor
-            : Palette.trackFill.cgColor
+        for bar in bars { bar.view.layer?.backgroundColor = Palette.rowFill(bar.agent).cgColor }
         if let mark = row.mark {
             let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             icon.image = LanguageMarks.tinted(mark, dark: dark, size: 14)
@@ -205,7 +225,66 @@ final class RankedRowView: NSView {
     override func layout() {
         super.layout()
         let width = fraction <= 0 ? 0 : max(4, fraction * bounds.width)
-        bar.frame = NSRect(x: 0, y: 0, width: width, height: bounds.height)
+        for (bar, part) in zip(bars, Format.parts(of: width, claude: row.claude, total: row.magnitude)) {
+            bar.view.frame = NSRect(x: part.x, y: 0, width: part.width, height: bounds.height)
+            bar.view.layer?.cornerRadius = min(6, part.width / 2)
+        }
+    }
+}
+
+// How the total splits: a bar, and each agent's tokens under it. A click on one
+// shows that agent alone.
+final class SplitView: NSView {
+    var picked: (Agent) -> Void = { _ in }
+    private var claude = 0, total = 0
+    private let buttons = Agent.allCases.map { _ in NSButton(title: "", target: nil, action: nil) }
+
+    init() {
+        super.init(frame: .zero)
+        let row = NSStackView(views: buttons)
+        row.spacing = 16
+        row.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(row)
+        for b in buttons {
+            b.isBordered = false
+            b.target = self
+            b.action = #selector(pick(_:))
+        }
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: -3), // a button pads its title
+            row.topAnchor.constraint(equalTo: topAnchor, constant: 11),
+        ])
+    }
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
+    func show(claude: Int, total: Int) {
+        self.claude = claude
+        self.total = total
+        for (agent, button) in zip(Agent.allCases, buttons) {
+            let text = NSMutableAttributedString(string: "■ ", attributes: [.foregroundColor: Palette.fill(agent), .font: Format.caption])
+            text.append(NSAttributedString(string: agent.label + " ", attributes: [
+                .foregroundColor: NSColor.secondaryLabelColor, .font: Format.text(.callout)]))
+            let tokens = Format.tokens(agent == .claude ? claude : total - claude)
+            text.append(NSAttributedString(string: tokens, attributes: [
+                .foregroundColor: NSColor.labelColor, .font: Format.mono(.callout, weight: .medium)]))
+            button.attributedTitle = text
+            button.toolTip = "Show only " + agent.label
+            button.setAccessibilityLabel("\(agent.label), \(tokens) tokens")
+        }
+        needsDisplay = true
+    }
+    @objc private func pick(_ sender: NSButton) {
+        if let i = buttons.firstIndex(of: sender) { picked(Agent.allCases[i]) }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard total > 0 else { return }
+        for (agent, part) in zip(Agent.allCases, Format.parts(of: bounds.width, claude: Double(claude), total: Double(total)))
+        where part.width > 0 {
+            Palette.fill(agent).setFill()
+            NSBezierPath(roundedRect: NSRect(x: part.x, y: bounds.height - 6, width: part.width, height: 6),
+                         xRadius: min(3, part.width / 2), yRadius: 3).fill()
+        }
     }
 }
 

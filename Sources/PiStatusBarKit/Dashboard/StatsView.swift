@@ -1,6 +1,6 @@
 import Cocoa
 
-// The Dashboard view of the panel: one big number, three facts, the days as
+// The Dashboard view of the panel: which agent, one big number, three facts, the days as
 // columns, then one ranked list chosen by a segmented control. It draws a
 // snapshot and owns nothing derived: every apply rebuilds from the snapshot.
 final class StatsView: NSView {
@@ -9,6 +9,9 @@ final class StatsView: NSView {
     private let unit = NSTextField(labelWithString: "tokens")
     private let facts = NSTextField(labelWithString: "")
     private let rangeControl = PanelSegments(labels: StatsRange.allCases.map(\.label), small: true)
+    // Only with two agents to choose from.
+    private let agentControl = PanelSegments(labels: ["All"] + Agent.allCases.map { " " + $0.label }, small: true)
+    private let split = SplitView()
     private let chartHolder = NSView()
     private let axisStart = panelLabel("", font: Format.caption, color: .tertiaryLabelColor)
     private let axisEnd = panelLabel("", font: Format.caption, color: .tertiaryLabelColor)
@@ -16,6 +19,8 @@ final class StatsView: NSView {
     private let listDocument = FlippedView()
     private var snapshot = DashboardSnapshot()
     private lazy var chartHeight = chartHolder.heightAnchor.constraint(equalToConstant: 64)
+    private lazy var heroTop = hero.topAnchor.constraint(equalTo: topAnchor, constant: 2)
+    private lazy var splitHeight = split.heightAnchor.constraint(equalToConstant: 0)
 
     init(store: DashboardStore) {
         self.store = store
@@ -30,6 +35,19 @@ final class StatsView: NSView {
         rangeControl.action = #selector(rangeChanged(_:))
         rangeControl.setAccessibilityLabel("Time range")
 
+        agentControl.target = self
+        agentControl.action = #selector(agentChanged(_:))
+        agentControl.setAccessibilityLabel("Agent")
+        // Grey, so a logo stays readable on the picked one.
+        agentControl.selectedSegmentBezelColor = .systemGray
+        for (i, mark) in [LanguageMarks.mark(forModel: "claude"), LanguageMarks.pi].enumerated() {
+            guard let image = mark?.image.copy() as? NSImage else { continue }
+            image.size = NSSize(width: 12, height: 12)
+            agentControl.setImage(image, forSegment: i + 1)
+        }
+        split.picked = { [weak self] agent in self?.pick(agent) }
+
+        listControl.selectedSegment = 0
         listControl.target = self
         listControl.action = #selector(listChanged(_:))
         listControl.setAccessibilityLabel("Ranking")
@@ -42,13 +60,17 @@ final class StatsView: NSView {
         listDocument.translatesAutoresizingMaskIntoConstraints = false
         scroll.documentView = listDocument
 
-        for v in [hero, unit, rangeControl, facts, chartHolder, axisStart, axisEnd, line, listControl, scroll] as [NSView] {
+        for v in [agentControl, split, hero, unit, rangeControl, facts, chartHolder, axisStart, axisEnd, line, listControl, scroll] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
         let clip = scroll.contentView
         NSLayoutConstraint.activate([
-            hero.topAnchor.constraint(equalTo: topAnchor, constant: 2),
+            // One height for every range and agent: the list takes what the rest leaves.
+            heightAnchor.constraint(equalToConstant: 448),
+            agentControl.topAnchor.constraint(equalTo: topAnchor),
+            agentControl.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            heroTop,
             hero.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
             unit.firstBaselineAnchor.constraint(equalTo: hero.firstBaselineAnchor),
             unit.leadingAnchor.constraint(equalTo: hero.trailingAnchor, constant: 6),
@@ -60,7 +82,12 @@ final class StatsView: NSView {
             facts.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
             facts.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -14),
 
-            chartHolder.topAnchor.constraint(equalTo: facts.bottomAnchor, constant: 14),
+            split.topAnchor.constraint(equalTo: facts.bottomAnchor, constant: 10),
+            split.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            split.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+            splitHeight,
+
+            chartHolder.topAnchor.constraint(equalTo: split.bottomAnchor, constant: 4),
             chartHolder.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
             chartHolder.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
             chartHeight,
@@ -80,7 +107,6 @@ final class StatsView: NSView {
             scroll.topAnchor.constraint(equalTo: listControl.bottomAnchor, constant: 8),
             scroll.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
             scroll.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
-            scroll.heightAnchor.constraint(equalToConstant: 200),
             scroll.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
             listDocument.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
             listDocument.trailingAnchor.constraint(equalTo: clip.trailingAnchor),
@@ -97,11 +123,19 @@ final class StatsView: NSView {
             rangeControl.selectedSegment = index
         }
 
+        let canPick = snapshot.agents.count > 1
+        agentControl.isHidden = !canPick
+        agentControl.selectedSegment = snapshot.shown.flatMap(Agent.allCases.firstIndex).map { $0 + 1 } ?? 0
+        heroTop.constant = canPick ? 30 : 2
+        split.isHidden = !snapshot.showsBoth || snapshot.tokens.total == 0
+        splitHeight.constant = split.isHidden ? 0 : 34
+        split.show(claude: snapshot.claudeTokens, total: snapshot.tokens.total)
+
         chartHolder.subviews.forEach { $0.removeFromSuperview() }
         // One day is not a trend; the chart starts at two.
         let showChart = snapshot.days.count > 1
         if showChart {
-            let chart = ColumnChartView(days: snapshot.days)
+            let chart = ColumnChartView(days: snapshot.days, showsBoth: snapshot.showsBoth)
             chart.frame = chartHolder.bounds
             chart.autoresizingMask = [.width, .height]
             chartHolder.addSubview(chart)
@@ -118,7 +152,7 @@ final class StatsView: NSView {
     // Values in the label colour, words in secondary, so the numbers lead.
     private func factsLine(_ s: DashboardSnapshot) -> NSAttributedString {
         var parts: [(String, String)] = []
-        if s.cost.total > 0 { parts.append((Format.cost(s.cost.total), "cost")) }
+        if s.cost.total > 0 { parts.append((Format.cost(s.cost.total), s.showsBoth ? "Pi cost" : "cost")) }
         parts.append((Format.count(s.sessions), s.sessions == 1 ? "session" : "sessions"))
         parts.append((Format.count(s.activeDays), s.activeDays == 1 ? "active day" : "active days"))
         let out = NSMutableAttributedString()
@@ -137,19 +171,30 @@ final class StatsView: NSView {
     private func applyList() {
         let s = snapshot
         let rows: [RankedRow]
+        func split(_ claude: Int, _ total: Int, _ words: (Int) -> String) -> String {
+            s.showsBoth ? Format.split(claude, of: total, words) : ""
+        }
         switch listControl.selectedSegment {
         case 1:
-            rows = s.projects.map { RankedRow($0.label, Format.listValue($0, s.metric), Format.listMagnitude($0, s.metric)) }
+            rows = s.projects.map {
+                RankedRow($0.label, Format.listValue($0, s.metric), Format.listMagnitude($0, s.metric),
+                          claude: $0.claude, split: split($0.claude, $0.tokens, Format.tokens))
+            }
         case 2:
             rows = s.languages.map {
                 RankedRow($0.name, Format.count($0.lines) + " lines", Double($0.lines),
+                          claude: $0.claude, split: split($0.claude, $0.lines) { Format.count($0) + " lines" },
                           mark: LanguageMarks.mark(for: $0.name), symbol: LanguageMarks.symbol(for: $0.name))
             }
         case 3:
-            rows = s.tools.map { RankedRow($0.label, Format.count($0.count), Double($0.count)) }
+            rows = s.tools.map {
+                RankedRow($0.label, Format.count($0.count), Double($0.count),
+                          claude: $0.claude, split: split($0.claude, $0.count, Format.count))
+            }
         default:
             rows = s.models.map {
                 RankedRow($0.label, Format.listValue($0, s.metric), Format.listMagnitude($0, s.metric),
+                          claude: $0.claude, split: split($0.claude, $0.tokens, Format.tokens),
                           mark: LanguageMarks.mark(forModel: $0.label), symbol: LanguageMarks.modelSymbol)
             }
         }
@@ -170,6 +215,14 @@ final class StatsView: NSView {
         guard index >= 0, index < StatsRange.allCases.count else { return }
         store.setRange(StatsRange.allCases[index])
         // setRange publishes without a callback; the refresh delivers the snapshot.
+        store.refresh { [weak self] snapshot in self?.apply(snapshot) }
+    }
+
+    @objc private func agentChanged(_ sender: NSSegmentedControl) {
+        pick(sender.selectedSegment > 0 ? Agent.allCases[sender.selectedSegment - 1] : nil)
+    }
+    private func pick(_ agent: Agent?) {
+        store.setShown(agent)
         store.refresh { [weak self] snapshot in self?.apply(snapshot) }
     }
 

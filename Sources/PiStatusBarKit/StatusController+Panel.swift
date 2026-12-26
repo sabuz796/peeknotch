@@ -20,6 +20,7 @@ extension StatusController {
         // popover shows and stays shown without being key (measured), and a
         // click inside it activates the app, which is when the key monitor
         // below starts working.
+        followAgents() // Claude Code may have run for the first time since
         menuPanel.willShow()
         let p = NSPopover()
         p.behavior = .transient
@@ -85,15 +86,19 @@ extension StatusController {
         }.map { s, r in
             let bot = SessionReading.botState(of: r.effective)
             // A row named by its first prompt says which project it is in.
-            let project = r.name == SessionReading.shortName(s) ? "" : s.project
-            return (bot, r.name, SessionReading.joined([project, r.sub], separator: " · "), r.elapsed, s.id, focusHint(s),
+            // Claude's names say little about where, and its rows which Claude.
+            let project = s.source == .pi && r.name == SessionReading.shortName(s) ? "" : s.project
+            let source = s.source == .pi ? "" : s.source == .claudeCLI ? "Claude CLI" : "Claude app"
+            return (bot, r.name, SessionReading.joined([source, project, r.sub], separator: " · "), r.elapsed, s.id, focusHint(s),
                     SessionReading.badge(bot, finishedAt: finishedAt[s.id], now: now),
-                    SessionReading.orbState(of: r.effective, label: s.label))
+                    SessionReading.orbState(of: r.effective, label: s.label), s.source != .pi)
         }
     }
 
     // A pane id is an exact target; without one the terminal app is raised.
     static func focusHint(_ s: Session) -> String {
+        if s.source == .claudeApp { return "Open this session in Claude" }
+        if s.source == .claudeCLI { return "Bring its terminal to the front" }
         guard let name = terminalName(s) else { return "" }
         return name == s.terminalApp ? "Focus this session in \(name)" : "Bring \(name) to the front"
     }
@@ -107,6 +112,24 @@ extension StatusController {
     func toggleByKey(_ key: String) {
         let on: Bool
         switch key {
+        case "openAtLogin":
+            toggleOpenAtLogin() // macOS keeps this one
+            return
+        case "showPi":
+            showPi.toggle()
+            on = showPi
+        case "showClaudeCLI":
+            showClaudeCLI.toggle()
+            on = showClaudeCLI
+        case "showClaudeApp":
+            showClaudeApp.toggle()
+            on = showClaudeApp
+        case "claudeLimits":
+            showLimits.toggle()
+            on = showLimits
+        case "confetti":
+            showConfetti.toggle()
+            on = showConfetti
         case "showTimer":
             showTimer.toggle()
             on = showTimer
@@ -146,6 +169,8 @@ extension StatusController {
         switch key {
         case "permissionSound": if on { cues.play(.permission) }
         case "doneSound": if on { cues.play(.done) }
+        case "confetti": if on { Confetti.fall() }
+        case "showPi", "showClaudeCLI", "showClaudeApp", "claudeLimits": reloadSources()
         default: break
         }
         evaluate()
@@ -217,11 +242,14 @@ extension StatusController {
     }
 
     func notchCard(id: String) -> NotchRules.Card? {
-        sessions[id].map { NotchRules.card($0, finishedAt: finishedAt[id], now: Date().timeIntervalSince1970) }
+        // The card quotes the session; from Claude's the app takes only numbers.
+        guard sessions[id]?.source == .pi else { return nil }
+        return sessions[id].map { NotchRules.card($0, finishedAt: finishedAt[id], now: Date().timeIntervalSince1970) }
     }
 
     func focusSession(id: String) {
         guard let s = sessions[id] else { return }
+        if s.source != .pi { focusClaude(s); return }
         focusSession(id: s.id, app: s.terminalApp, pane: s.terminalWindowId,
                      workspace: s.terminalWorkspaceId, termProgram: s.termProgram)
     }

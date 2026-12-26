@@ -39,6 +39,13 @@ final class NotchView: NSView {
     }()
 
     var hoverChanged: (Bool) -> Void = { _ in }
+    let limits = ClaudeLimitsView()
+    let news = NSStackView() // a Claude limit started over
+    let openClaude = NotchButton("Open Claude", fill: .white, text: .black)
+    let dismiss = NotchButton("OK", fill: NSColor(white: 0.2, alpha: 1), text: .white)
+    private(set) var countsDown = false
+
+    var newsClicked: (Bool) -> Void = { _ in }
     var answerClicked: (Bool) -> Void = { _ in }
     var backClicked: () -> Void = {}
     var openClicked: (String) -> Void = { _ in }
@@ -49,11 +56,14 @@ final class NotchView: NSView {
     private var asking = false
     private let mini = SessionMarkView(state: .idle)
     private let project = panelLabel("", font: .systemFont(ofSize: 12), color: .secondaryLabelColor)
+    private let newsTitle = panelLabel("", font: .systemFont(ofSize: 15, weight: .semibold))
+    private let newsText = panelLabel("", color: .secondaryLabelColor)
+    private var hasLimits = false
     private let title = panelLabel("Wants to run a risky command", font: .systemFont(ofSize: 14, weight: .semibold))
     private let note = panelLabel("", font: .systemFont(ofSize: 12), color: .secondaryLabelColor)
     private let command = NSTextField(wrappingLabelWithString: "")
     private let scroll = NSScrollView()
-    private let empty = panelLabel("No Pi sessions", color: .secondaryLabelColor)
+    private let empty = panelLabel("No sessions", color: .secondaryLabelColor)
     private let body = NSStackView()
     private var stripHeight: NSLayoutConstraint!
     private var markLeading: NSLayoutConstraint!
@@ -84,7 +94,8 @@ final class NotchView: NSView {
         buildHeader()
         buildSession()
         buildQuestion()
-        for v in [header, session, question, list, empty] as [NSView] { body.addArrangedSubview(v) }
+        buildNews()
+        for v in [news, header, session, question, list, empty, limits] as [NSView] { body.addArrangedSubview(v) }
         [strip, body].forEach(addSubview)
         stripHeight = strip.heightAnchor.constraint(equalToConstant: 24)
         markLeading = mark.leadingAnchor.constraint(equalTo: strip.leadingAnchor)
@@ -116,6 +127,8 @@ final class NotchView: NSView {
             body.widthAnchor.constraint(equalToConstant: NotchRules.openWidth),
             list.widthAnchor.constraint(equalTo: body.widthAnchor),
             header.widthAnchor.constraint(equalTo: body.widthAnchor),
+            limits.widthAnchor.constraint(equalTo: body.widthAnchor),
+            news.widthAnchor.constraint(equalToConstant: Self.inner),
             session.widthAnchor.constraint(equalToConstant: Self.inner),
             question.widthAnchor.constraint(equalToConstant: Self.inner),
         ])
@@ -134,21 +147,23 @@ final class NotchView: NSView {
         return body.fittingSize.height
     }
 
-    func setOpen(_ open: Bool, hovered: Bool, capsule: Bool, barHeight: CGFloat) {
+    func setOpen(_ open: Bool, hovered: Bool, news isNews: Bool, capsule: Bool, barHeight: CGFloat) {
         stripHeight.constant = barHeight
         layer?.cornerRadius = open ? 22 : capsule ? 13 : 10
         body.isHidden = !open
         let many = list.sessionOrder.count > 1, none = list.sessionOrder.isEmpty
-        header.isHidden = card == nil
+        news.isHidden = !isNews
+        header.isHidden = isNews || card == nil
         question.isHidden = !asking
-        session.isHidden = asking || card == nil || !hovered
+        session.isHidden = isNews || asking || card == nil || !hovered
         back.isHidden = session.isHidden || !many
         dashboard.isHidden = !hovered || asking // a question comes first
         count.isHidden = !dashboard.isHidden // it takes the count's place; the sessions below say the same
         [settings, dashboard].forEach { $0.findMouse() }
         // Beside a question the list is there for the other sessions.
-        list.isHidden = !hovered || !(asking ? many : card == nil && !none)
-        empty.isHidden = !hovered || asking || card != nil || !none
+        list.isHidden = isNews || !hovered || !(asking ? many : card == nil && !none)
+        empty.isHidden = isNews || !hovered || asking || card != nil || !none
+        limits.isHidden = isNews || !hovered || asking || !hasLimits
     }
 
     // The closed capsule keeps the bot away from its edges; beside a real notch
@@ -158,13 +173,22 @@ final class NotchView: NSView {
         (animated ? countTrailing.animator() : countTrailing).constant = capsule ? -22 : -12
     }
 
-    func show(_ rows: [MenuPanelViewController.SessionRow]) {
+    func show(_ limits: [ClaudeLimit], now: Double) {
+        hasLimits = !limits.isEmpty
+        self.limits.show(limits, now: now)
+    }
+
+    func show(_ rows: [MenuPanelViewController.SessionRow], claudeBackAt: Double? = nil, now: Double = 0) {
         if !list.update(rows) { list.rebuild(rows) }
         let working = rows.filter { $0.bot == .working }.count
         let waiting = rows.contains { $0.bot == .waiting }
-        count.stringValue = waiting ? "!" : working > 0 ? String(working) : ""
-        count.textColor = waiting ? .systemRed : .systemBlue
-        count.setAccessibilityLabel(waiting ? "Pi is waiting for you" : "\(working) working")
+        // While Claude's limit is used up, when it works again says more than the count.
+        let back = waiting ? nil : claudeBackAt.map { ClaudeLimits.countdown($0 - now) }
+        countsDown = back != nil
+        count.stringValue = back ?? (waiting ? "!" : working > 0 ? String(working) : "")
+        count.textColor = back != nil ? .claude : waiting ? .systemRed : .systemBlue
+        count.setAccessibilityLabel(back.map { "Claude is back in " + $0 }
+            ?? (waiting ? "A session is waiting for you" : "\(working) working"))
     }
 
     // MARK: one session
@@ -274,6 +298,29 @@ final class NotchView: NSView {
     @objc private func goBack() { backClicked() }
     @objc private func showDashboard() { dashboardClicked() }
     @objc private func showSettings() { settingsClicked() }
+
+    // MARK: a Claude limit started over
+
+    func showNews(title: String, text: String) {
+        newsTitle.stringValue = title
+        newsText.stringValue = text
+        openClaude.isHidden = NSWorkspace.shared.urlForApplication(withBundleIdentifier: claudeAppID) == nil
+    }
+
+    private func buildNews() {
+        news.orientation = .vertical
+        news.alignment = .leading
+        news.spacing = 4
+        let buttons = NSStackView(views: [openClaude, dismiss])
+        buttons.spacing = 8
+        for v in [newsTitle, newsText, buttons] as [NSView] { news.addArrangedSubview(v) }
+        news.setCustomSpacing(12, after: newsText)
+        for b in [openClaude, dismiss] {
+            b.target = self
+            b.action = #selector(closeNews(_:))
+        }
+    }
+    @objc private func closeNews(_ sender: NSButton) { newsClicked(sender === openClaude) }
 
     // MARK: the question
 

@@ -96,7 +96,7 @@ final class DashboardPruneTests: XCTestCase {
             contributions[file] = c
             expectedTokens += 10
         }
-        let cache = DashboardCache(version: 3, timeZoneIdentifier: DayKey.formatter.timeZone.identifier,
+        let cache = DashboardCache(version: 4, timeZoneIdentifier: DayKey.formatter.timeZone.identifier,
                                    range: .all, savedAt: Date(), cursors: cursors,
                                    contributions: contributions, archive: [:],
                                    snapshot: DashboardSnapshot())
@@ -172,7 +172,7 @@ final class DashboardPruneTests: XCTestCase {
         contribution.byDay["2026-01-02"] = bucket
         contributions[file] = contribution
 
-        let cache = DashboardCache(version: 3, timeZoneIdentifier: DayKey.formatter.timeZone.identifier,
+        let cache = DashboardCache(version: 4, timeZoneIdentifier: DayKey.formatter.timeZone.identifier,
                                    range: .all, savedAt: Date(), cursors: cursors,
                                    contributions: contributions, archive: [:],
                                    snapshot: DashboardSnapshot())

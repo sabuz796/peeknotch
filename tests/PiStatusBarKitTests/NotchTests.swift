@@ -101,7 +101,7 @@ final class NotchTests: XCTestCase {
     // MARK: the bar
 
     private func row(_ id: String, _ bot: BotState) -> MenuPanelViewController.SessionRow {
-        (bot, id, "Editing", "", id, "", nil, .idle)
+        (bot, id, "Editing", "", id, "", nil, .idle, false)
     }
 
     private func makeBar() -> (NotchController, () -> [String], (Double) -> Void) {

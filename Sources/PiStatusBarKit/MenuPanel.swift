@@ -203,14 +203,27 @@ final class SessionListView: NSStackView {
             v.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         }
         [mark, name, activity, elapsed].forEach(row.addSubview)
+        var nameStart = name.leadingAnchor.constraint(equalTo: mark.trailingAnchor, constant: 10)
+        if let image = (s.claude ? LanguageMarks.mark(forModel: "claude") : LanguageMarks.pi)?.image {
+            let logo = NSImageView(image: image)
+            logo.translatesAutoresizingMaskIntoConstraints = false
+            row.addSubview(logo)
+            nameStart = name.leadingAnchor.constraint(equalTo: logo.trailingAnchor, constant: 5)
+            NSLayoutConstraint.activate([
+                logo.leadingAnchor.constraint(equalTo: mark.trailingAnchor, constant: 10),
+                logo.centerYAnchor.constraint(equalTo: name.centerYAnchor),
+                logo.widthAnchor.constraint(equalToConstant: 12),
+                logo.heightAnchor.constraint(equalToConstant: 12),
+            ])
+        }
         NSLayoutConstraint.activate([
             row.heightAnchor.constraint(equalToConstant: 44),
             mark.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 14),
             mark.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-            name.leadingAnchor.constraint(equalTo: mark.trailingAnchor, constant: 10),
+            nameStart,
             name.bottomAnchor.constraint(equalTo: row.centerYAnchor, constant: 1),
             name.trailingAnchor.constraint(lessThanOrEqualTo: elapsed.leadingAnchor, constant: -8),
-            activity.leadingAnchor.constraint(equalTo: name.leadingAnchor),
+            activity.leadingAnchor.constraint(equalTo: mark.trailingAnchor, constant: 10),
             activity.topAnchor.constraint(equalTo: row.centerYAnchor, constant: 1),
             activity.trailingAnchor.constraint(lessThanOrEqualTo: elapsed.leadingAnchor, constant: -8),
             elapsed.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -16),
@@ -229,9 +242,9 @@ final class MenuPanelViewController: NSViewController {
     // bot is SessionReading.botState of the session's effective state; activity
     // is the reading's one-line text; focusHint is the row's tooltip, empty
     // when the session has no terminal to focus; badge is the red ! or green tick;
-    // orb is the row's mark.
+    // orb is the row's mark; claude puts Claude's logo before the name, not Pi's.
     typealias SessionRow = (bot: BotState, name: String, activity: String, elapsed: String, id: String,
-                            focusHint: String, badge: BotBadge?, orb: OrbState)
+                            focusHint: String, badge: BotBadge?, orb: OrbState, claude: Bool)
 
     struct TouchBarSettings {
         var on: Bool
@@ -239,23 +252,35 @@ final class MenuPanelViewController: NSViewController {
         var showTimer: Bool
     }
 
+    struct ClaudeSettings {
+        var pi: Bool
+        var cli: Bool
+        var app: Bool
+        var limits: Bool
+        var confetti: Bool
+    }
+
     struct Settings {
+        var openAtLogin = false
         var showTimer: Bool
         var showText: Bool
         var hideWhenIdle: Bool
         var notch: Bool
         var permission: Bool
         var finish: Bool
+        // nil where Claude Code has never run, and then its sections are not offered.
+        var claude: ClaudeSettings?
         // nil on a Mac without a Touch Bar, and then its section is not offered.
         var touchBar: TouchBarSettings?
 
         static let off = Settings(showTimer: false, showText: false, hideWhenIdle: false, notch: false,
-                                  permission: false, finish: false, touchBar: nil)
+                                  permission: false, finish: false, claude: nil, touchBar: nil)
     }
 
     // Data and actions come from StatusController; the panel owns no state,
     // so every rebuild reads current truth.
     var rows: () -> [SessionRow] = { [] }
+    var limits: () -> [ClaudeLimit] = { [] }
     var settings: () -> Settings = { .off }
     var toggled: (String) -> Void = { _ in }
     var focusSessionRequested: (String) -> Void = { _ in }
@@ -270,6 +295,7 @@ final class MenuPanelViewController: NSViewController {
     private let stats: StatsView
     private var statsTimer: Timer?
     private let sessionList = SessionListView()
+    private let limitsView = ClaudeLimitsView()
     var sessionViews: [String: SessionListView.RowViews] { sessionList.sessionViews }
     var sessionOrder: [String] { sessionList.sessionOrder }
 
@@ -418,6 +444,20 @@ final class MenuPanelViewController: NSViewController {
             i.view = holder
             menu.addItem(i)
         }
+        if let c = s.claude {
+            header("Show Sessions From")
+            // The last one stays: a bot that follows nothing would only leave.
+            let on = [c.pi, c.cli, c.app], one = on.filter { $0 }.count == 1
+            for (i, (title, key)) in [("Pi", "showPi"), ("Claude CLI", "showClaudeCLI"), ("Claude App", "showClaudeApp")].enumerated() {
+                item(title, #selector(toggleItem(_:)), on: on[i], tag: key, enabled: !(one && on[i]))
+            }
+            menu.addItem(.separator())
+            header("Claude Limits")
+            item("Show Limits", #selector(toggleItem(_:)), on: c.limits, tag: "claudeLimits", enabled: c.cli || c.app)
+            item("Confetti at Reset", #selector(toggleItem(_:)), on: c.confetti, tag: "confetti",
+                 enabled: c.limits && (c.cli || c.app))
+            menu.addItem(.separator())
+        }
         header("Show Bot In")
         item("Notch", #selector(chooseItem(_:)), on: s.notch, tag: "notchBar")
         item("Menu Bar", #selector(chooseItem(_:)), on: !s.notch, tag: "notchBar")
@@ -427,7 +467,7 @@ final class MenuPanelViewController: NSViewController {
         item("Show Activity Text", #selector(toggleItem(_:)), on: s.showText, tag: "showLabel", enabled: !s.notch)
         item("Show Timer", #selector(toggleItem(_:)), on: s.showTimer, tag: "showTimer", enabled: !s.notch)
         menu.addItem(.separator())
-        header("When Pi Is Idle")
+        header("When Idle")
         item("Keep Showing Bot", #selector(chooseItem(_:)), on: !s.hideWhenIdle, tag: "hideWhenIdle")
         item("Hide After 5 Minutes", #selector(chooseItem(_:)), on: s.hideWhenIdle, tag: "hideWhenIdle")
         // The Touch Bar has its own text and timer settings; they only apply while it is on.
@@ -442,6 +482,8 @@ final class MenuPanelViewController: NSViewController {
         header("Sounds")
         item("Sound When Waiting", #selector(toggleItem(_:)), on: s.permission, tag: "permissionSound")
         item("Sound When Done", #selector(toggleItem(_:)), on: s.finish, tag: "doneSound")
+        menu.addItem(.separator())
+        item("Open at Login", #selector(toggleItem(_:)), on: s.openAtLogin, tag: "openAtLogin")
         menu.addItem(.separator())
         item("Report a Bug…", #selector(reportItem(_:)))
         item("About Pi Status Bar", #selector(aboutItem(_:)))
@@ -470,6 +512,11 @@ final class MenuPanelViewController: NSViewController {
         let sessions = rows()
         sessionList.rebuild(sessions)
         addToNow(sessions.isEmpty ? emptyState() : sessionList)
+        let limits = limits()
+        if !limits.isEmpty {
+            limitsView.show(limits)
+            addToNow(limitsView)
+        }
         addToNow(footer())
         if !nowView.isHidden { fitSize() }
     }
@@ -482,14 +529,17 @@ final class MenuPanelViewController: NSViewController {
     func refreshSessions(_ sessions: [SessionRow]) {
         guard isViewLoaded, !nowView.isHidden else { return }
         // A session that starts or ends, or a new order, needs a rebuild.
-        if !sessionList.update(sessions) { rebuildNow() }
+        // So does the first answer about Claude's limits.
+        let limits = limits()
+        limitsView.show(limits)
+        if !sessionList.update(sessions) || limits.isEmpty != (limitsView.superview == nil) { rebuildNow() }
     }
 
     private func emptyState() -> NSView {
         let holder = NSView()
         let mark = SessionMarkView(state: .idle)
-        let title = panelLabel("No Pi sessions", font: .systemFont(ofSize: 13, weight: .medium))
-        let hint = panelLabel("Start pi in a terminal and it shows up here.", font: .systemFont(ofSize: 12),
+        let title = panelLabel("No sessions", font: .systemFont(ofSize: 13, weight: .medium))
+        let hint = panelLabel("Start pi or claude and it shows up here.", font: .systemFont(ofSize: 12),
                               color: .secondaryLabelColor)
         [mark, title, hint].forEach(holder.addSubview)
         NSLayoutConstraint.activate([
@@ -504,16 +554,16 @@ final class MenuPanelViewController: NSViewController {
         return holder
     }
 
-    // Today's totals, whatever range the Dashboard is set to: the day bucket for today.
+    // Today's totals, whatever range and agent the Dashboard is set to.
     private func footer() -> NSView {
         let holder = NSView()
         let line = SeparatorView()
         line.translatesAutoresizingMaskIntoConstraints = false
-        let today = store.snapshot.days.first { $0.day == Format.dayKey }
-        let left = panelLabel("Today " + Format.tokens(today?.tokens ?? 0) + " tokens",
+        let s = store.snapshot, cost = Format.cost(s.todayCost.total)
+        let left = panelLabel("Today " + Format.tokens(s.today.total) + " tokens",
                               font: .monospacedDigitSystemFont(ofSize: 12, weight: .regular),
                               color: .secondaryLabelColor)
-        let right = panelLabel((today?.cost ?? 0) > 0 ? Format.cost(today?.cost ?? 0) : "",
+        let right = panelLabel(s.todayCost.total <= 0 ? "" : s.agents.contains(.claude) ? "Pi " + cost : cost,
                                font: .monospacedDigitSystemFont(ofSize: 12, weight: .regular),
                                color: .secondaryLabelColor)
         [line, left, right].forEach(holder.addSubview)

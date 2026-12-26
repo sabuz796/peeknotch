@@ -1,0 +1,168 @@
+import XCTest
+@testable import PiStatusBarKit
+
+// Pi's and Claude's transcripts in one Dashboard: what is counted, how it is
+// split, and what stays when a file goes.
+final class DashboardAgentsTests: XCTestCase {
+    private var base = "", pi = "", claude = ""
+    private let today = DayKey.key(Date())
+
+    override func setUp() {
+        base = NSTemporaryDirectory() + "pistatusbar-agents-\(UUID().uuidString)"
+        (pi, claude) = (base + "/pi", base + "/claude")
+        for dir in [pi, claude + "/shop"] {
+            try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        }
+    }
+    override func tearDown() { try? FileManager.default.removeItem(atPath: base) }
+
+    // One line of a reply: 1 + 2 + 30 + 400 tokens, on every line of it.
+    private func line(_ id: String, _ block: [String: Any]? = nil, entrypoint: String = "cli", side: Bool = false,
+                      model: String = "claude-opus-5-6", tokens: Int = 400) -> String {
+        let message: [String: Any] = ["id": id, "model": model, "content": block.map { [$0] } ?? [],
+                                      "usage": ["input_tokens": tokens > 0 ? 1 : 0, "output_tokens": tokens > 0 ? 2 : 0,
+                                                "cache_read_input_tokens": tokens, "cache_creation_input_tokens": tokens > 0 ? 30 : 0]]
+        let json: [String: Any] = ["type": "assistant", "entrypoint": entrypoint, "cwd": "/w/shop", "isSidechain": side,
+                                   "timestamp": ISO8601DateFormatter().string(from: Date()), "message": message]
+        return String(data: try! JSONSerialization.data(withJSONObject: json), encoding: .utf8)! + "\n"
+    }
+    private func tool(_ name: String, _ input: [String: Any] = [:]) -> [String: Any] {
+        ["type": "tool_use", "name": name, "input": input]
+    }
+    private func write(_ text: String, _ name: String = "a.jsonl") {
+        try! text.write(toFile: claude + "/shop/" + name, atomically: true, encoding: .utf8)
+    }
+    private func append(_ text: String) {
+        let h = FileHandle(forWritingAtPath: claude + "/shop/a.jsonl")!
+        h.seekToEndOfFile()
+        h.write(Data(text.utf8))
+        try? h.close()
+    }
+    private func writePi() {
+        let stamp = ISO8601DateFormatter().string(from: Date())
+        try! ("{\"type\":\"session\",\"cwd\":\"/w/shop\"}\n{\"type\":\"message\",\"timestamp\":\"\(stamp)\",\"message\":{\"role\":\"assistant\",\"model\":\"claude-opus-5-6\",\"usage\":{\"totalTokens\":67,\"cost\":{\"total\":0.5}},\"content\":[{\"type\":\"toolCall\",\"name\":\"bash\",\"arguments\":{}}]}}\n")
+            .write(toFile: pi + "/p.jsonl", atomically: true, encoding: .utf8)
+    }
+    private func store(_ agents: Set<Agent> = [.pi, .claude]) -> DashboardStore {
+        let s = DashboardStore(cachePath: base + "/cache.json", sessionRoot: pi, claudeRoot: claude)
+        s.setAgents(agents)
+        return s
+    }
+
+    func testAReplyOnSeveralLinesCountsOnceAlsoAcrossPasses() {
+        write(line("m1") + line("m1", tool("Bash")))
+        let s = store()
+        s.runPassNow()
+        XCTAssertEqual(s.lastPassSnapshot.tokens.total, 433)
+        append(line("m1", tool("mcp__plan__ask")) + line("m2", tool("Bash")))
+        s.runPassNow()
+        XCTAssertEqual(s.lastPassSnapshot.tokens.total, 866, "the rest of m1 adds no tokens")
+        XCTAssertEqual(s.lastPassSnapshot.tools.map(\.label), ["Bash", "ask"], "most used first, not by name")
+        XCTAssertEqual(s.lastPassSnapshot.tools.map(\.count), [2, 1])
+        s.runPassNow()
+        XCTAssertEqual(s.lastPassSnapshot.tokens.total, 866)
+    }
+
+    func testOnlyClaudesOwnWorkIsCounted() {
+        write(line("m1", entrypoint: "sdk-cli"), "script.jsonl")
+        write(line("n", model: "<synthetic>", tokens: 0) + line("m1", tool("Write", ["file_path": "/w/a.swift", "content": "1\n2\n3"]))
+              + line("m2", tool("Edit", ["file_path": "/w/b.md", "new_string": "x\ny"])))
+        write(line("m3", side: true), "agent.jsonl")
+        let s = store()
+        s.runPassNow()
+        let shot = s.lastPassSnapshot
+        XCTAssertEqual(shot.tokens.total, 1299)
+        XCTAssertEqual(shot.sessions, 1, "neither the script nor the sub-agent")
+        XCTAssertEqual(shot.models.map(\.label), ["claude-opus-5-6"])
+        XCTAssertEqual(shot.projects.map(\.label), ["shop"])
+        XCTAssertEqual(shot.languages, [LanguageEntry(name: "Swift", lines: 3, claude: 3), LanguageEntry(name: "Markdown", lines: 2, claude: 2)])
+    }
+
+    func testNothingThatWasSaidIsKept() throws {
+        write(line("m1", ["type": "text", "text": "a private sentence"]) + line("m1", tool("Bash", ["command": "secret-command"])))
+        let s = store()
+        s.runPassNow()
+        s.saveNow()
+        let saved = try String(contentsOfFile: base + "/cache.json", encoding: .utf8)
+        XCTAssertTrue(saved.contains("claude-opus-5-6"))
+        XCTAssertFalse(saved.contains("private sentence"))
+        XCTAssertFalse(saved.contains("secret-command"))
+    }
+
+    func testTogetherAndApart() {
+        write(line("m1", tool("Bash")))
+        writePi()
+        let s = store()
+        s.runPassNow()
+        var shot = s.lastPassSnapshot
+        XCTAssertTrue(shot.showsBoth)
+        XCTAssertEqual([shot.tokens.total, shot.claudeTokens, shot.sessions, shot.activeDays], [500, 433, 2, 1])
+        XCTAssertEqual(shot.metric, .tokens, "Claude has no cost to rank by")
+        XCTAssertEqual(shot.models, [RankedEntry(key: "claude-opus-5-6", label: "claude-opus-5-6", tokens: 500, cost: 0.5, count: 2, claude: 433)])
+        XCTAssertEqual(shot.tools, [RankedEntry(key: "bash", label: "Bash", tokens: 0, cost: 0, count: 2, claude: 1)])
+        XCTAssertEqual(shot.projects.map(\.claude), [433])
+        XCTAssertEqual(shot.days.last, DayUsage(day: today, tokens: 500, cost: 0.5, claude: 433))
+
+        s.setShown(.pi)
+        s.runPassNow()
+        shot = s.lastPassSnapshot
+        XCTAssertEqual([shot.tokens.total, shot.claudeTokens, shot.sessions], [67, 0, 1])
+        XCTAssertEqual(shot.metric, .cost)
+        XCTAssertEqual(shot.today.total, 500, "Now counts both, whatever the Dashboard shows")
+        s.setShown(.claude)
+        s.runPassNow()
+        XCTAssertEqual(s.lastPassSnapshot.tokens.total, 433)
+        XCTAssertEqual(s.lastPassSnapshot.cost.total, 0)
+
+        s.setAgents([.pi])
+        s.runPassNow()
+        XCTAssertEqual(s.lastPassSnapshot.tokens.total, 67, "Claude is off, so its pick no longer holds")
+        XCTAssertNil(s.lastPassSnapshot.shown)
+    }
+
+    func testAnAgentThatIsOffIsNotRead() {
+        write(line("m1"))
+        let s = store([.pi])
+        s.runPassNow()
+        XCTAssertEqual(s.bytesReadLastPass, 0)
+        XCTAssertEqual(s.allCursors, [:])
+    }
+
+    // Claude clears old transcripts away by itself.
+    func testClaudesNumbersOutliveItsFilesAndPisDoNot() throws {
+        write(line("m1"))
+        writePi()
+        let s = store()
+        s.runPassNow()
+        try FileManager.default.removeItem(atPath: claude + "/shop/a.jsonl")
+        try FileManager.default.removeItem(atPath: pi + "/p.jsonl")
+        s.runPassNow()
+        XCTAssertEqual(s.lastPassSnapshot.tokens.total, 433)
+        s.runPassNow()
+        s.saveNow()
+        let again = store()
+        again.runPassNow()
+        XCTAssertEqual(again.lastPassSnapshot.tokens.total, 433, "also after a restart")
+
+        // Another time zone reads every file again; this one is gone.
+        var cache = try XCTUnwrap(DashboardStore.loadCache(at: base + "/cache.json"))
+        cache.timeZoneIdentifier = "Elsewhere/Else"
+        try JSONEncoder().encode(cache).write(to: URL(fileURLWithPath: base + "/cache.json"))
+        let moved = store()
+        moved.runPassNow()
+        XCTAssertEqual(moved.lastPassSnapshot.tokens.total, 433)
+    }
+
+    func testTheTwoPartsOfABar() {
+        func parts(_ claude: Double, _ length: CGFloat = 100) -> [[CGFloat]] {
+            Format.parts(of: length, claude: claude, total: 100).map { [$0.x, $0.width] }
+        }
+        XCTAssertEqual(parts(50), [[0, 49], [51, 49]])
+        XCTAssertEqual(parts(0), [[0, 0], [0, 100]])
+        XCTAssertEqual(parts(100), [[0, 100], [0, 0]])
+        XCTAssertEqual(parts(99.99), [[0, 96], [98, 2]], "a small part stays visible")
+        XCTAssertEqual(parts(50, 4), [[0, 4], [0, 0]], "too short to split")
+        XCTAssertEqual(Format.split(3858, of: 4435, Format.tokens), "Claude 3.9K\nPi 577")
+        XCTAssertEqual(Format.tokens(1_181_434_081), "1.2B")
+    }
+}

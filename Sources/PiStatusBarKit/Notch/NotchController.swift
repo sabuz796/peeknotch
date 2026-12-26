@@ -15,6 +15,8 @@ final class NotchController: NSObject {
     var isAway = false { didSet { if isOn { settle() } } }
     private var menu: NSMenu? // open under the bot; the bar stays open behind it
     private(set) var ask: NotchRules.Ask?
+    private(set) var hasNews = false // a Claude limit started over
+    var limits: [ClaudeLimit] = [] // shown with the next update
     private var shownAt: TimeInterval = 0
     private var target: NSRect = .zero
     private var picked: String? // the session whose card was opened from the list
@@ -24,13 +26,14 @@ final class NotchController: NSObject {
     var answered: (NotchRules.Ask, Bool) -> Void = { _, _ in }
     var focusRequested: (String) -> Void = { _ in }
     var dashboardRequested: () -> Void = {}
+    var claudeRequested: () -> Void = {}
     var settingsRequested: () -> Void = {}
     var popUp: (NSMenu, NSPoint) -> Void = { $0.popUp(positioning: nil, at: $1, in: nil) }
     var card: (String) -> NotchRules.Card? = { _ in nil }
     var mouse: () -> NSPoint = { NSEvent.mouseLocation }
     var clock: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
 
-    var isOpen: Bool { isHovered || ask != nil }
+    var isOpen: Bool { isHovered || ask != nil || hasNews }
     var view: NotchView { content }
 
     func setOn(_ on: Bool) {
@@ -41,11 +44,15 @@ final class NotchController: NSObject {
             content.answerClicked = { [weak self] allow in self?.clicked(allow: allow) }
             content.list.focusRequested = { [weak self] id in
                 guard let self else { return }
-                if self.ask == nil { self.pick(id) } else { self.open(id) }
+                if self.ask == nil, self.card(id) != nil { self.pick(id) } else { self.open(id) }
             }
             content.backClicked = { [weak self] in self?.pick(nil) }
             content.openClicked = { [weak self] id in self?.open(id) }
             content.dashboardClicked = { [weak self] in self?.dashboardRequested() }
+            content.newsClicked = { [weak self] open in
+                self?.dropNews()
+                if open { self?.claudeRequested() }
+            }
             content.settingsClicked = { [weak self] in self?.settingsRequested() }
             render(animated: false)
             panel.orderFrontRegardless()
@@ -53,6 +60,7 @@ final class NotchController: NSObject {
             isHovered = false
             picked = nil
             ask = nil
+            hasNews = false
             panel.orderOut(nil)
         }
     }
@@ -71,10 +79,11 @@ final class NotchController: NSObject {
             if next != nil { menu?.cancelTracking() } // it would hide part of the question
         }
         ask = next
+        if ask != nil { hasNews = false }
         waiting = asks.count
-        // A click opens the card. Under a question there is no room for one, so
-        // there it goes to the terminal, as in the panel.
-        self.rows = ask != nil ? rows : rows.map { var row = $0; row.focusHint = "Show this session"; return row }
+        // A click opens the card. Under a question there is no room for one, and
+        // Claude's sessions have none, so there it goes to the terminal, as in the panel.
+        self.rows = ask != nil ? rows : rows.map { var row = $0; if !row.claude { row.focusHint = "Show this session" }; return row }
         // An exit can be missed while the bar changes size under the mouse.
         // The top row of pixels reports a point on the edge, hence the margin.
         if isHovered, menu == nil, panel.isVisible, !isUnderMouse {
@@ -98,7 +107,9 @@ final class NotchController: NSObject {
 
     private func render(animated: Bool) {
         let shown = NotchRules.shownSession(asking: ask?.session, picked: picked, sessions: rows.map(\.id))
-        content.show(rows)
+        let now = Date().timeIntervalSince1970
+        content.show(rows, claudeBackAt: ClaudeLimits.backAt(limits, now: now), now: now)
+        content.show(limits, now: now)
         content.show(shown.flatMap(card), ask: ask, waiting: waiting)
         layout(animated: animated)
     }
@@ -106,6 +117,21 @@ final class NotchController: NSObject {
     private func clicked(allow: Bool) {
         guard let ask, NotchRules.acceptsClick(shownAt: shownAt, now: clock()) else { return }
         answered(ask, allow)
+    }
+
+    // Opens by itself for a few seconds, unless a question or the panel is there.
+    func tell(title: String, text: String) {
+        guard isOn, ask == nil, !isCovered else { return }
+        content.showNews(title: title, text: text)
+        hasNews = true
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(dropNews), object: nil)
+        perform(#selector(dropNews), with: nil, afterDelay: 7)
+        render(animated: true)
+    }
+    @objc private func dropNews() {
+        guard hasNews else { return }
+        hasNews = false
+        render(animated: true)
     }
 
     // MARK: hover
@@ -137,6 +163,7 @@ final class NotchController: NSObject {
         if covered {
             isHovered = false
             picked = nil
+            hasNews = false
             render(animated: false)
         } else if isUnderMouse {
             setHovered(true)
@@ -180,7 +207,7 @@ final class NotchController: NSObject {
         }
         let capsule = notch == 0 && !isOpen
         if notch == 0 { bar = NotchRules.capsuleHeight(menuBar: screen.frame.maxY - screen.visibleFrame.maxY) }
-        content.setOpen(isOpen, hovered: isHovered, capsule: capsule, barHeight: bar)
+        content.setOpen(isOpen, hovered: isHovered, news: hasNews, capsule: capsule, barHeight: bar)
         settle()
         // Over a full-screen app only while there is a question to answer.
         let spaces: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
@@ -188,7 +215,7 @@ final class NotchController: NSObject {
         if panel.collectionBehavior != wanted { panel.collectionBehavior = wanted }
 
         let frame = NotchRules.frame(screen: screen.frame, barHeight: bar, notchWidth: notch,
-                                     hasCount: !content.count.stringValue.isEmpty,
+                                     hasCount: !content.count.stringValue.isEmpty, isWide: content.countsDown,
                                      openHeight: isOpen ? content.openHeight : nil)
         guard frame != target else { return }
         target = frame

@@ -24,6 +24,11 @@ final class LanguageMarksTests: XCTestCase {
         XCTAssertNil(LanguageMarks.mark(for: "Brainfuck"))
     }
 
+    func testPiHasItsOwnLogo() {
+        XCTAssertEqual(LanguageMarks.pi?.asset, "models/pi")
+        XCTAssertEqual(LanguageMarks.pi?.image.size, NSSize(width: 24, height: 24), "a smaller one is not enlarged in the row")
+    }
+
     func testAModelGetsTheMarkOfItsFamilyWhoeverServesIt() {
         let expected = [
             "claude-opus-5-5": "claude", "cline-free/mimo-v2.6-flash": "xiaomi", "deepseek-v4.1-flash-free": "deepseek",

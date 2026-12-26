@@ -21,7 +21,7 @@ final class TouchBarTextTests: XCTestCase {
     }
 
     func testNoSession() {
-        XCTAssertEqual(TouchBarController.text(activity: nil, elapsed: "", showText: true, showTimer: true), "No Pi sessions")
+        XCTAssertEqual(TouchBarController.text(activity: nil, elapsed: "", showText: true, showTimer: true), "No sessions")
         XCTAssertEqual(TouchBarController.text(activity: nil, elapsed: "", showText: false, showTimer: true), "")
     }
 }

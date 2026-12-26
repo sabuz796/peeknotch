@@ -49,18 +49,27 @@ final class StatusController: NSObject {
 
     var sessions: [String: Session] = [:]
     var fileMTimes: [String: Date] = [:]
+    var claudeMTimes: [String: Date] = [:]
+    var claudeDir = claudeSessionDir
+    let usage = ClaudeUsage()
+    var resets: [ClaudeLimit.Kind] = [] // not yet told
+    var userIsHere: () -> Bool = StatusController.isUserHere
+    var showPi = true, showClaudeCLI = true, showClaudeApp = true
+    var showLimits = true, showConfetti = true
     var panelPopover: NSPopover?
     var keyMonitor: Any?
     // Global mouse monitor that dismisses the panel on an outside click.
     var outsideClickMonitor: Any?
     private(set) lazy var menuPanel: MenuPanelViewController = {
         let vc = MenuPanelViewController(store: dashboard)
+        vc.limits = { [weak self] in self?.usage.limits ?? [] }
         vc.rows = { [weak self] in self?.panelSessions() ?? [] }
         vc.settings = { [weak self] in
             guard let self else { return .off }
-            return .init(showTimer: self.showTimer, showText: self.showLabel, hideWhenIdle: self.hideWhenIdle,
+            return .init(openAtLogin: self.opensAtLogin, showTimer: self.showTimer, showText: self.showLabel, hideWhenIdle: self.hideWhenIdle,
                          notch: self.notch.isOn,
                          permission: self.cues.permissionEnabled, finish: self.cues.doneEnabled,
+                         claude: self.claudeSettings,
                          touchBar: TouchBarHardware.present
                              ? .init(on: self.touchBar.isOn, showText: self.touchBarShowText,
                                      showTimer: self.touchBarShowTimer)
@@ -90,10 +99,14 @@ final class StatusController: NSObject {
     // One bot at a time: in the notch bar or in the menu bar, never in neither.
     func placeBot(inNotch: Bool) {
         notch.setOn(inNotch)
+        showItem(!inNotch)
+    }
+
+    private func showItem(_ on: Bool) {
         // Hiding the item makes older macOS forget the place the user gave it.
         let place = "NSStatusItem Preferred Position PiStatusBar"
         let saved = UserDefaults.standard.object(forKey: place)
-        statusItem.isVisible = !inNotch
+        statusItem.isVisible = on
         if let saved { UserDefaults.standard.set(saved, forKey: place) }
     }
 
@@ -116,7 +129,7 @@ final class StatusController: NSObject {
     var finishedAt: [String: Double] = [:]
 
     override init() {
-        dashboard = DashboardStore(cachePath: dashboardCachePath, sessionRoot: sessionRootDir)
+        dashboard = DashboardStore(cachePath: dashboardCachePath, sessionRoot: sessionRootDir, claudeRoot: claudeProjectDir)
         super.init()
         let d = UserDefaults.standard
         if d.object(forKey: "showTimer") != nil { showTimer = d.bool(forKey: "showTimer") }
@@ -124,6 +137,11 @@ final class StatusController: NSObject {
         if d.object(forKey: "hideWhenIdle") != nil { hideWhenIdle = d.bool(forKey: "hideWhenIdle") }
         if d.object(forKey: "permissionSound") != nil { cues.permissionEnabled = d.bool(forKey: "permissionSound") }
         if d.object(forKey: "doneSound") != nil { cues.doneEnabled = d.bool(forKey: "doneSound") }
+        if d.object(forKey: "showPi") != nil { showPi = d.bool(forKey: "showPi") }
+        if d.object(forKey: "showClaudeCLI") != nil { showClaudeCLI = d.bool(forKey: "showClaudeCLI") }
+        if d.object(forKey: "showClaudeApp") != nil { showClaudeApp = d.bool(forKey: "showClaudeApp") }
+        if d.object(forKey: "claudeLimits") != nil { showLimits = d.bool(forKey: "claudeLimits") }
+        if d.object(forKey: "confetti") != nil { showConfetti = d.bool(forKey: "confetti") }
         if d.object(forKey: "touchBarText") != nil { touchBarShowText = d.bool(forKey: "touchBarText") }
         if d.object(forKey: "touchBarTimer") != nil { touchBarShowTimer = d.bool(forKey: "touchBarTimer") }
         // On by default where there is a Touch Bar; never touched where there is none.
@@ -148,13 +166,17 @@ final class StatusController: NSObject {
         iconView.mirrors = { [weak self] in self?.touchBar.mirrors ?? [] }
         touchBar.tapped = { [weak self] in
             guard let self, let s = self.touchBarLead else { return }
-            self.focusSession(id: s.id, app: s.terminalApp, pane: s.terminalWindowId,
-                              workspace: s.terminalWorkspaceId, termProgram: s.termProgram)
+            self.focusSession(id: s.id)
         }
         iconView.mirrorsChanged()
         notch.answered = { [weak self] ask, allow in self?.answer(ask, allow: allow) }
         notch.card = { [weak self] id in self?.notchCard(id: id) }
         notch.focusRequested = { [weak self] id in self?.focusSession(id: id) }
+        usage.wasReset = { [weak self] kinds in
+            guard let self else { return }
+            self.resets += kinds.filter { !self.resets.contains($0) }
+        }
+        notch.claudeRequested = { [weak self] in self?.openClaude() }
         notch.dashboardRequested = { [weak self] in self?.showDashboard() }
         notch.settingsRequested = { [weak self] in
             guard let self else { return }
@@ -178,6 +200,7 @@ final class StatusController: NSObject {
         ensureExtensionInstalled()
         // Warm the dashboard cache in the background so the first open renders
         // real numbers instead of the empty snapshot.
+        followAgents()
         dashboard.refresh()
     }
 
@@ -227,18 +250,24 @@ final class StatusController: NSObject {
         reloadSessions()
         evaluate()
         checkLifecycle()
+        refreshLimits()
         refreshNotch()
         if panelPopover?.isShown == true { menuPanel.refreshSessions(panelSessions()) }
     }
 
     func reloadSessions() {
-        let (loaded, removed) = SessionRules.loadSessions(stateDir: stateDir, mtimes: &fileMTimes)
-        for id in removed {
-            sessions[id] = nil
-            lastReported[id] = nil
-            finishedAt[id] = nil
+        if showPi {
+            let (loaded, removed) = SessionRules.loadSessions(stateDir: stateDir, mtimes: &fileMTimes)
+            for id in removed { forget(id) }
+            for (id, s) in loaded { sessions[id] = s }
         }
-        for (id, s) in loaded { sessions[id] = s }
+        reloadClaude()
+    }
+
+    func forget(_ id: String) {
+        sessions[id] = nil
+        lastReported[id] = nil
+        finishedAt[id] = nil
     }
 
     func evaluate() {
@@ -266,11 +295,12 @@ final class StatusController: NSObject {
                 }
             }
             if reaped {
-                try? FileManager.default.removeItem(atPath: (stateDir as NSString).appendingPathComponent(id + ".json"))
-                sessions[id] = nil
-                fileMTimes[id + ".json"] = nil
-                lastReported[id] = nil
-                finishedAt[id] = nil
+                // Claude's own files are Claude's to delete.
+                if s.source == .pi {
+                    try? FileManager.default.removeItem(atPath: (stateDir as NSString).appendingPathComponent(id + ".json"))
+                    fileMTimes[id + ".json"] = nil
+                }
+                forget(id)
                 continue
             }
             s.eff = reading.effective
@@ -317,13 +347,16 @@ final class StatusController: NSObject {
             notNeededSince = nil
             return
         }
-        // A live Pi session keeps the bot up, unless Hide After 5 Minutes is on
+        // A live session keeps the bot up, unless Hide After 5 Minutes is on
         // and every session has done nothing for idleQuitAfter. Dead sessions
         // were already reaped by evaluate(), so `sessions` is the live set.
-        let piOpen = !sessions.isEmpty
-        let idle = hideWhenIdle && SessionRules.idleLongEnough(Array(sessions.values), now: now.timeIntervalSince1970,
-                                                               since: wantedAt.timeIntervalSince1970)
-        let presence = SessionRules.presence(piOpen: piOpen, idle: idle, inNotch: notch.isOn)
+        // With none, what is left is to wait for Claude, out of sight.
+        let isOpen = !sessions.isEmpty
+        let idle = isOpen
+            ? hideWhenIdle && SessionRules.idleLongEnough(Array(sessions.values), now: now.timeIntervalSince1970,
+                                                          since: wantedAt.timeIntervalSince1970)
+            : now.timeIntervalSince(wantedAt) >= SessionRules.idleQuitAfter
+        let presence = SessionRules.presence(open: isOpen, idle: idle, inNotch: notch.isOn, followsClaude: followsClaude)
         if presence != .quit {
             notNeededSince = nil
             setAway(presence == .hide)
@@ -331,7 +364,7 @@ final class StatusController: NSObject {
         }
         if let since = notNeededSince {
             if now.timeIntervalSince(since) >= idleQuitDelay {
-                logEvent(level: "info", source: "app", event: piOpen ? "quit-idle" : "quit-no-pi")
+                logEvent(level: "info", source: "app", event: isOpen ? "quit-idle" : "quit-no-pi")
                 NSApp.terminate(nil)
             }
         } else {
@@ -343,6 +376,7 @@ final class StatusController: NSObject {
     private func setAway(_ away: Bool) {
         guard away != notch.isAway else { return }
         notch.isAway = away
+        if !notch.isOn { showItem(!away) }
         touchBar.isAway = away
         iconView.mirrorsChanged()
     }

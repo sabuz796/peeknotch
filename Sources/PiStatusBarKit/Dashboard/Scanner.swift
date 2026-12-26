@@ -45,12 +45,14 @@ private let sessionPrefix = Data("{\"type\":\"session\"".utf8)
 
 final class Scanner {
     let rootDir: String
+    let agent: Agent
     private let isoFractional = ISO8601DateFormatter()
     private let isoPlain = ISO8601DateFormatter()
     private(set) var bytesReadThisPass: Int64 = 0
 
-    init(rootDir: String) {
+    init(rootDir: String, agent: Agent = .pi) {
         self.rootDir = rootDir
+        self.agent = agent
         isoFractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         isoPlain.formatOptions = [.withInternetDateTime]
     }
@@ -110,14 +112,20 @@ final class Scanner {
             read = offset
             try? handle.seek(toOffset: UInt64(offset))
         }
+        contribution.agent = agent
 
-        while read < size {
+        // A pool per chunk: without one a first read of a long history keeps every
+        // chunk and parsed line until its end, hundreds of megabytes.
+        while read < size, autoreleasepool(invoking: {
             let want = Int(min(4 * 1024 * 1024, size - read))
-            guard let chunk = try? handle.read(upToCount: want), !chunk.isEmpty else { break }
+            guard let chunk = try? handle.read(upToCount: want), !chunk.isEmpty else { return false }
             bytesReadThisPass += Int64(chunk.count)
             read += Int64(chunk.count)
-            splitter.process(chunk) { line in self.consume(line, into: &contribution) }
-        }
+            splitter.process(chunk) { line in
+                agent == .claude ? consumeClaude(line, into: &contribution) : consume(line, into: &contribution)
+            }
+            return true
+        }) {}
 
         let consumed = read - Int64(splitter.carry.count)
         // The file's mtime is when the transcript last changed. Stamping the
@@ -147,13 +155,49 @@ final class Scanner {
               message["role"] as? String == "assistant" else { return }
 
         var bucket = DayBucket()
-        fold(usage: message, into: &bucket)
+        if let usage = message["usage"] as? [String: Any] {
+            fold(tokens: number(usage["totalTokens"]), cost: decimal((usage["cost"] as? [String: Any])?["total"]),
+                 model: message["model"], into: &bucket)
+        }
         for item in (message["content"] as? [[String: Any]]) ?? [] {
             guard item["type"] as? String == "toolCall", let name = item["name"] as? String else { continue }
             bucket.toolCalls[name, default: 0] += 1
             if let args = item["arguments"] as? [String: Any] { countLines(tool: name, args: args, into: &bucket) }
         }
         let day = dayKey(in: raw)
+        contribution.byDay[day] = (contribution.byDay[day] ?? DayBucket()) + bucket
+    }
+
+    // The same numbers from a Claude Code transcript. What was said stays in the
+    // file: only counts, names of models and tools, and the folder leave here.
+    // shortcut: a forked session repeats its past in a second file, which counts
+    // twice (0.15% measured); remember every reply's id if that grows.
+    private func consumeClaude(_ raw: Data, into contribution: inout FileContribution) {
+        guard raw.range(of: usageKey) != nil,
+              let json = try? JSONSerialization.jsonObject(with: raw) as? [String: Any],
+              json["type"] as? String == "assistant", SessionSource(entrypoint: json["entrypoint"]) != nil,
+              let message = json["message"] as? [String: Any] else { return }
+        // Where it started; a later cd is not another project.
+        if contribution.cwd.isEmpty { contribution.cwd = json["cwd"] as? String ?? "" }
+        contribution.child = json["isSidechain"] as? Bool ?? false
+
+        var bucket = DayBucket()
+        let id = message["id"] as? String
+        if id == nil || id != contribution.lastReply, let usage = message["usage"] as? [String: Any] {
+            let tokens = ["input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"]
+                .reduce(0) { $0 + number(usage[$1]) }
+            // Claude's own notices ("<synthetic>") used none.
+            if tokens > 0 { fold(tokens: tokens, cost: 0, model: message["model"], into: &bucket) }
+        }
+        contribution.lastReply = id
+        for item in (message["content"] as? [[String: Any]]) ?? [] {
+            // "mcp__server__tool" is long, and its end says enough.
+            guard item["type"] as? String == "tool_use",
+                  let name = (item["name"] as? String)?.components(separatedBy: "__").last else { continue }
+            bucket.toolCalls[name, default: 0] += 1
+            if let args = item["input"] as? [String: Any] { countLines(tool: name.lowercased(), args: args, into: &bucket) }
+        }
+        let day = (json["timestamp"] as? String).flatMap(day(from:)) ?? ""
         contribution.byDay[day] = (contribution.byDay[day] ?? DayBucket()) + bucket
     }
 
@@ -167,26 +211,18 @@ final class Scanner {
         return day(from: stamp) ?? ""
     }
 
-    private func fold(usage message: [String: Any], into bucket: inout DayBucket) {
-        guard let usage = message["usage"] as? [String: Any] else { return }
-        var tokens = TokenTotals()
-        tokens.total = number(usage["totalTokens"])
-        tokens.records = 1
+    private func fold(tokens count: Int, cost: Double, model: Any?, into bucket: inout DayBucket) {
+        let tokens = TokenTotals(total: count, records: 1)
         bucket.tokens = bucket.tokens + tokens
+        bucket.cost.total += cost
 
-        var cost = CostTotals()
-        if let raw = usage["cost"] as? [String: Any] {
-            cost.total = decimal(raw["total"])
-        }
-        bucket.cost = bucket.cost + cost
-
-        let model = message["model"] as? String ?? "unknown"
+        let model = model as? String ?? "unknown"
         bucket.byModel[model, default: TokenTotals()] = bucket.byModel[model, default: TokenTotals()] + tokens
-        bucket.costByModel[model, default: 0] += cost.total
+        bucket.costByModel[model, default: 0] += cost
     }
 
     private func countLines(tool: String, args: [String: Any], into bucket: inout DayBucket) {
-        let path = args["path"] as? String ?? ""
+        let path = args["path"] as? String ?? args["file_path"] as? String ?? ""
         switch tool {
         case "write":
             addLines(args["content"] as? String, path: path, into: &bucket)
@@ -195,7 +231,7 @@ final class Scanner {
                 for edit in edits { addLines(edit["newText"] as? String, path: path, into: &bucket) }
             } else if let text = args["newText"] as? String {
                 addLines(text, path: path, into: &bucket)
-            } else if let text = args["new_text"] as? String {
+            } else if let text = (args["new_text"] ?? args["new_string"]) as? String {
                 addLines(text, path: path, into: &bucket)
             }
         default:
@@ -212,7 +248,8 @@ final class Scanner {
     }
 
     private func number(_ value: Any?) -> Int {
-        (value as? NSNumber)?.intValue ?? 0
+        // No reply is near a trillion tokens, and a sum of these must not overflow.
+        min(max((value as? NSNumber)?.intValue ?? 0, 0), 1_000_000_000_000)
     }
 
     private func decimal(_ value: Any?) -> Double {

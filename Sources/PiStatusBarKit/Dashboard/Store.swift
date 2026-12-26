@@ -6,7 +6,7 @@ final class DashboardStore {
     var maxFilesPerPass = 8
     var saveInterval: TimeInterval = 5
 
-    private let scanner: Scanner
+    private let scanners: [Scanner]
     private let cachePath: String
     private let queue = DispatchQueue(label: "io.github.sabuz796.pistatusbar.dashboard", qos: .utility)
     private var cursors: [String: FileCursor] = [:]
@@ -16,6 +16,8 @@ final class DashboardStore {
     private var archive: [String: FileContribution] = [:]
     // Queue-confined. The UI reads it back from the published snapshot instead.
     private var range: StatsRange = .all
+    private var shown: Agent?
+    private var agents: Set<Agent> = [.pi]
     private var lastSave = Date.distantPast
     private var refreshPending = false // main thread only
     // Main thread only. Completions that arrive during a pass are queued
@@ -35,9 +37,9 @@ final class DashboardStore {
     // Queue-confined result of the last pass, used for publication and checks.
     private(set) var lastPassSnapshot = DashboardSnapshot()
 
-    init(cachePath: String, sessionRoot: String) {
+    init(cachePath: String, sessionRoot: String, claudeRoot: String? = nil) {
         self.cachePath = cachePath
-        self.scanner = Scanner(rootDir: sessionRoot)
+        self.scanners = [Scanner(rootDir: sessionRoot)] + (claudeRoot.map { [Scanner(rootDir: $0, agent: .claude)] } ?? [])
         // Queue-confined load, enqueued before any refresh so the first pass
         // still starts from the saved cursors instead of a cold rescan. The
         // file grows with history, so it is never decoded on the main thread.
@@ -46,12 +48,18 @@ final class DashboardStore {
 
     private func loadCacheFromDisk() {
         guard let cache = DashboardStore.loadCache(at: cachePath),
-              cache.version == 3,
-              cache.timeZoneIdentifier == DayKey.formatter.timeZone.identifier else { return }
+              cache.version == 4 else { return }
+        range = cache.range
+        shown = cache.shown
+        guard cache.timeZoneIdentifier == DayKey.formatter.timeZone.identifier else {
+            // Days are local, so the files are read again. Those that are gone
+            // cannot be: their old days are the best there is.
+            archive = cache.archive.filter { cache.cursors[$0.key] == nil }
+            return
+        }
         cursors = cache.cursors
         contributions = cache.contributions
         archive = cache.archive
-        range = cache.range
         lastPassSnapshot = cache.snapshot
         DispatchQueue.main.async { [weak self] in self?.snapshot = cache.snapshot }
     }
@@ -76,16 +84,27 @@ final class DashboardStore {
 
     // Rebuilt from the day buckets already in memory, so switching range never
     // touches the transcripts.
-    func setRange(_ newRange: StatsRange) {
+    func setRange(_ range: StatsRange) { change { $0.range = range } }
+    // nil shows every followed agent together.
+    func setShown(_ agent: Agent?) { change { $0.shown = agent } }
+    // An agent that is turned off is neither read nor counted. Its totals stay.
+    func setAgents(_ agents: Set<Agent>) { change { $0.agents = agents } }
+
+    private func change(_ apply: @escaping (DashboardStore) -> Void) {
         queue.async { [weak self] in
-            guard let self = self, self.range != newRange else { return }
-            self.range = newRange
-            self.lastPassSnapshot = buildSnapshot(Array(self.contributions.values) + Array(self.archive.values),
-                                                  range: newRange)
+            guard let self else { return }
+            let before = (self.range, self.shown, self.agents)
+            apply(self)
+            guard before != (self.range, self.shown, self.agents) else { return }
+            self.rebuild()
             self.dirty = true
             let published = self.lastPassSnapshot
             DispatchQueue.main.async { self.snapshot = published }
         }
+    }
+
+    private func rebuild() {
+        lastPassSnapshot = buildSnapshot(allContributions, range: range, agents: agents, shown: shown)
     }
 
     func stop() {
@@ -101,24 +120,36 @@ final class DashboardStore {
     func runPassNow() { queue.sync { runPass() } }
 
     func runPass() {
+        for scanner in scanners {
+            scanner.resetByteCounter()
+            if agents.contains(scanner.agent) { read(scanner) }
+        }
+        pruneIfNeeded()
+        rebuild()
+        save(force: false)
+    }
+
+    private func read(_ scanner: Scanner) {
         // A root that cannot be walked is not "every transcript was deleted".
         // Wiping here would drop the whole cache, so keep it and retry.
         guard let files = scanner.enumerateSessionFiles() else { return }
         let present = Set(files)
-        for path in cursors.keys where !present.contains(path) {
+        let known = cursors.keys.filter { $0.hasPrefix(scanner.rootDir + "/") }
+        for path in known where !present.contains(path) {
             cursors[path] = nil
-            contributions[path] = nil
-            archive[path] = nil
+            let gone = contributions.removeValue(forKey: path) ?? archive.removeValue(forKey: path)
+            // You delete a Pi session; Claude clears old ones away by itself,
+            // and that must not take last month's numbers with it.
+            if scanner.agent == .claude { archive[path] = gone }
             dirty = true
         }
 
-        scanner.resetByteCounter()
         // A cold cache must converge in one pass. The steady-state cap exists so a
         // burst of newly written files cannot hold the queue, not to ration the
         // first build, which would otherwise take six refreshes to fill in.
         // Only full reads count: a resume reads just the new bytes, and capping
         // it would starve later paths while 8+ sessions keep growing.
-        let cap = cursors.isEmpty ? Int.max : maxFilesPerPass
+        let cap = known.isEmpty ? Int.max : maxFilesPerPass
         var rescans = 0
         for path in files {
             guard let stat = scanner.stat(at: path) else { continue }
@@ -140,10 +171,6 @@ final class DashboardStore {
             archive[path] = nil
             dirty = true
         }
-        pruneIfNeeded()
-
-        lastPassSnapshot = buildSnapshot(Array(contributions.values) + Array(archive.values), range: range)
-        save(force: false)
     }
 
     // Retire cold transcripts so the hot set (and the file this writes) stays
@@ -194,9 +221,10 @@ final class DashboardStore {
     func saveNow() { queue.sync { write() } }
 
     private func write() {
-        let cache = DashboardCache(version: 3,
+        let cache = DashboardCache(version: 4,
                                    timeZoneIdentifier: DayKey.formatter.timeZone.identifier,
                                    range: range,
+                                   shown: shown,
                                    savedAt: Date(),
                                    cursors: cursors,
                                    contributions: contributions,
@@ -224,12 +252,12 @@ final class DashboardStore {
         return try? JSONDecoder().decode(DashboardCache.self, from: data)
     }
 
-    // Test-only accessors for the suite; the app reads the published snapshot.
     var allContributions: [FileContribution] {
         Array(contributions.values) + Array(archive.values)
     }
+    // Test-only accessors for the suite; the app reads the published snapshot.
     var contributionsByPath: [String: FileContribution] { contributions }
     var archivedByPath: [String: FileContribution] { archive }
     var allCursors: [String: FileCursor] { cursors }
-    var bytesReadLastPass: Int64 { scanner.bytesReadThisPass }
+    var bytesReadLastPass: Int64 { scanners.reduce(0) { $0 + $1.bytesReadThisPass } }
 }
