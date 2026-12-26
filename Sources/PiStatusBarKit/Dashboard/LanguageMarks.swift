@@ -1,7 +1,7 @@
 import Cocoa
 
-// Real language marks, bundled as vector SVG from simple-icons (CC0 1.0, public
-// domain). AppKit rasterises SVG through its own image rep, so these stay crisp
+// Real language and model marks, bundled as vector SVG from simple-icons (CC0
+// 1.0, public domain). AppKit rasterises SVG through its own image rep, so these stay crisp
 // at any size and cost about a kilobyte each.
 //
 // Each mark is tinted to its brand colour. On a dark panel a brand that is
@@ -41,6 +41,15 @@ enum LanguageMarks {
         "text": (asset: nil, symbol: "doc.plaintext"),
     ]
 
+    // A model's mark by the family in its name, whoever serves it. The first
+    // match wins, so a Nemotron built on Llama is NVIDIA's.
+    private static let modelFamilies: [(name: String, asset: String)] = [
+        ("claude", "claude"), ("deepseek", "deepseek"), ("glm", "zdotai"), ("minimax", "minimax"),
+        ("mimo", "xiaomi"), ("nemotron", "nvidia"), ("kimi", "kimi"), ("gemini", "googlegemini"),
+        ("qwen", "qwen"), ("mistral", "mistralai"), ("muse", "meta"), ("llama", "meta"),
+    ]
+    static let modelSymbol = "cpu"
+
     private static var loadCache: [String: Mark] = [:]
     private static var tintCache: [String: NSImage] = [:]
 
@@ -50,6 +59,17 @@ enum LanguageMarks {
 
     static func mark(for language: String) -> Mark? {
         guard let entry = iconFor[language.lowercased()], let asset = entry.asset else { return nil }
+        return load("languages/" + asset)
+    }
+
+    static func mark(forModel model: String) -> Mark? {
+        // Without the service in front: "ollama/x" is not a Llama.
+        guard let name = model.lowercased().split(separator: "/").last,
+              let family = modelFamilies.first(where: { name.contains($0.name) }) else { return nil }
+        return load("models/" + family.asset)
+    }
+
+    private static func load(_ asset: String) -> Mark? {
         if let cached = loadCache[asset] { return cached }
         guard let url = assetURL(asset),
               let image = NSImage(contentsOf: url) else { return nil }
@@ -63,12 +83,9 @@ enum LanguageMarks {
     // marks during development. A launched app has a different working directory,
     // so it never picks that one up.
     private static func assetURL(_ asset: String) -> URL? {
-        if let bundled = Bundle.main.url(forResource: asset, withExtension: "svg", subdirectory: "languages") {
-            return bundled
-        }
-        let dev = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-            .appendingPathComponent("images/languages/\(asset).svg")
-        return FileManager.default.fileExists(atPath: dev.path) ? dev : nil
+        let dev = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("images")
+        return [Bundle.main.resourceURL, dev].compactMap { $0?.appendingPathComponent(asset + ".svg") }
+            .first { FileManager.default.fileExists(atPath: $0.path) }
     }
 
     // The fill is baked into the bundled file, so read it back rather than keep a

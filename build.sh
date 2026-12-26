@@ -67,9 +67,11 @@ cp extensions/pi-statusbar.ts "$APP/Contents/Resources/pi-statusbar.ts"
 # The notice the Thinking Orbs license asks every copy to carry.
 cp licenses/thinking-orbs.txt "$APP/Contents/Resources/"
 
-# Real language marks. Vector SVG, loaded straight by AppKit, no conversion step.
-mkdir -p "$APP/Contents/Resources/languages"
-cp images/languages/*.svg "$APP/Contents/Resources/languages/"
+# Real language and model marks. Vector SVG, loaded straight by AppKit, no conversion step.
+for marks in languages models; do
+  mkdir -p "$APP/Contents/Resources/$marks"
+  cp "images/$marks/"*.svg "$APP/Contents/Resources/$marks/"
+done
 
 # App icon. The SVG is the only source; the .icns is generated on every build,
 # so no binary icon is kept in the repository.

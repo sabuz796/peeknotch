@@ -148,7 +148,10 @@ final class StatsView: NSView {
         case 3:
             rows = s.tools.map { RankedRow($0.label, Format.count($0.count), Double($0.count)) }
         default:
-            rows = s.models.map { RankedRow($0.label, Format.listValue($0, s.metric), Format.listMagnitude($0, s.metric)) }
+            rows = s.models.map {
+                RankedRow($0.label, Format.listValue($0, s.metric), Format.listMagnitude($0, s.metric),
+                          mark: LanguageMarks.mark(forModel: $0.label), symbol: LanguageMarks.modelSymbol)
+            }
         }
         listDocument.subviews.forEach { $0.removeFromSuperview() }
         let list = RankedListView(rows: rows)

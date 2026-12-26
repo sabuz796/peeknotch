@@ -101,7 +101,8 @@ final class FlippedView: NSView {
 }
 
 // One row of a ranked list. The bar behind it is proportional to the value.
-// Only languages carry a mark: a mark that repeats on every row says nothing.
+// Only languages and models carry a mark: one that repeats on every row says
+// nothing.
 struct RankedRow {
     var label: String
     var text: String
