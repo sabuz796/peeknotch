@@ -133,8 +133,9 @@ The **⋯** button opens a menu with the settings and app actions. A click on th
   are only in the notch bar; with the bot in the menu bar you answer in the terminal.
 - **Menu Bar: Show Activity Text** and **Show Timer**: turn the label and the timer next to the bot
   on or off, while it is in the menu bar.
-- **Hide When Idle** (on by default) takes the bot away after 5 minutes with nothing happening; turn it
-  off to keep the bot there while any Pi session is open.
+- **When Pi Is Idle: Hide After 5 Minutes** (the default) takes the bot away after 5 minutes with nothing
+  happening, even while Pi is still open, and brings it back when Pi works or asks you something.
+  **Keep Showing Bot** leaves it there for as long as any Pi session is open.
 - **Touch Bar** (only on a Mac with a Touch Bar): **Show in Touch Bar** puts the bot in the Control
   Strip or takes it away (on by default). **Show Activity Text** and **Show Timer** choose what the
   open bar shows next to the bot, separately from the menu bar.
@@ -220,7 +221,7 @@ once, and there is nothing to install on a server or keep in sync. The state fol
 your user account (0700), so other accounts on the machine cannot read your session files or the
 log.
 
-The app also looks after itself: it quits when no Pi process is left. With **Hide When Idle** on, it
+The app also looks after itself: it quits when no Pi process is left. With **Hide After 5 Minutes** on, it
 also quits after 5 minutes in which no session is working or waiting for you (counted from when the
 app started, so opening it by hand gives you the full 5 minutes). The Pi extension brings it back
 the moment Pi starts a run or asks you something. It will not start a second copy of itself, and it cleans up session files belonging to processes that are gone.
@@ -229,7 +230,7 @@ the moment Pi starts a run or asks you something. It will not start a second cop
 
 | Symptom | What to check |
 |---|---|
-| No bot in the menu bar | It is in the notch bar, at the top centre of the screen, unless you chose **Show Bot In: Menu Bar**. No bot there either? Is Pi running? The bot only appears while a session is live, and with **Hide When Idle** on it steps aside after 5 minutes with nothing happening. It comes back on the next run or prompt; if not, the app quit on purpose after the last session ended. If you use a menu bar manager (Dimble, Ice, Bartender), check its hidden section, then hold ⌘ and drag the bot where you want it. |
+| No bot in the menu bar | It is in the notch bar, at the top centre of the screen, unless you chose **Show Bot In: Menu Bar**. No bot there either? Is Pi running? The bot only appears while a session is live, and with **Hide After 5 Minutes** on it steps aside after 5 minutes with nothing happening (choose **Keep Showing Bot** to stop that). It comes back on the next run or prompt; if not, the app quit on purpose after the last session ended. If you use a menu bar manager (Dimble, Ice, Bartender), check its hidden section, then hold ⌘ and drag the bot where you want it. |
 | The bot does not react | The extension may not be installed. Check that `~/.pi/agent/extensions/pi-statusbar.ts` exists, then start a new Pi session. |
 | The icon is missing after an app update | The app copies the extension again on every version change. Launch the app once and start a new Pi session. |
 | No sound | Check the two sound settings in the panel's ⋯ menu. A session seen for the very first time never makes a sound, so opening the app does not replay what is happening now. |

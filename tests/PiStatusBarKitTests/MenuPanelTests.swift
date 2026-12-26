@@ -173,26 +173,32 @@ final class MenuPanelTests: XCTestCase {
 
     // MARK: settings
 
-    func testTheBotIsInOnePlaceAndPickingItAgainChangesNothing() throws {
+    func testPickingTheCheckedChoiceAgainChangesNothing() throws {
         let panel = MenuPanelViewController(store: DashboardStore(cachePath: base + "/cache.json", sessionRoot: base + "/sessions"))
         var settings = MenuPanelViewController.Settings.off, log: [String] = []
         settings.notch = true
+        settings.hideWhenIdle = true
         panel.settings = { settings }
         panel.toggled = { log.append($0) }
         func states() -> [String] {
-            panel.settingsMenu().items.prefix(8).filter { $0.view == nil && !$0.isSeparatorItem }
+            panel.settingsMenu().items.prefix(12).filter { $0.view == nil && !$0.isSeparatorItem }
                 .map { "\($0.title) \($0.state == .on) \($0.isEnabled)" }
         }
         func pick(_ title: String) throws {
             let menu = panel.settingsMenu()
             menu.performActionForItem(at: try XCTUnwrap(menu.items.firstIndex { $0.title == title }))
         }
-        XCTAssertEqual(states(), ["Notch true true", "Menu Bar false true", "Show Activity Text false false", "Show Timer false false"])
+        XCTAssertEqual(states(), ["Notch true true", "Menu Bar false true", "Show Activity Text false false", "Show Timer false false",
+                                  "Keep Showing Bot false true", "Hide After 5 Minutes true true"])
         try pick("Notch")
+        try pick("Hide After 5 Minutes")
         XCTAssertEqual(log, [])
         try pick("Menu Bar")
-        XCTAssertEqual(log, ["notchBar"])
+        try pick("Keep Showing Bot")
+        XCTAssertEqual(log, ["notchBar", "hideWhenIdle"])
         settings.notch = false
-        XCTAssertEqual(states(), ["Notch false true", "Menu Bar true true", "Show Activity Text false true", "Show Timer false true"])
+        settings.hideWhenIdle = false
+        XCTAssertEqual(states(), ["Notch false true", "Menu Bar true true", "Show Activity Text false true", "Show Timer false true",
+                                  "Keep Showing Bot true true", "Hide After 5 Minutes false true"])
     }
 }

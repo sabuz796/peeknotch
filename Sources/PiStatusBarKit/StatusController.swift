@@ -309,7 +309,7 @@ final class StatusController: NSObject {
             notNeededSince = nil
             return
         }
-        // A live Pi session keeps the app alive, unless Hide When Idle is on
+        // A live Pi session keeps the app alive, unless Hide After 5 Minutes is on
         // and every session has done nothing for idleQuitAfter: then the app
         // steps aside, and the extension brings it back on the next run or
         // prompt. Dead sessions were already reaped by evaluate(), so

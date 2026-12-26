@@ -419,15 +419,17 @@ final class MenuPanelViewController: NSViewController {
             menu.addItem(i)
         }
         header("Show Bot In")
-        item("Notch", #selector(moveBot(_:)), on: s.notch)
-        item("Menu Bar", #selector(moveBot(_:)), on: !s.notch)
+        item("Notch", #selector(chooseItem(_:)), on: s.notch, tag: "notchBar")
+        item("Menu Bar", #selector(chooseItem(_:)), on: !s.notch, tag: "notchBar")
         menu.addItem(.separator())
         // Its text settings only apply while the bot is there.
         header("Menu Bar")
         item("Show Activity Text", #selector(toggleItem(_:)), on: s.showText, tag: "showLabel", enabled: !s.notch)
         item("Show Timer", #selector(toggleItem(_:)), on: s.showTimer, tag: "showTimer", enabled: !s.notch)
         menu.addItem(.separator())
-        item("Hide When Idle", #selector(toggleItem(_:)), on: s.hideWhenIdle, tag: "hideWhenIdle")
+        header("When Pi Is Idle")
+        item("Keep Showing Bot", #selector(chooseItem(_:)), on: !s.hideWhenIdle, tag: "hideWhenIdle")
+        item("Hide After 5 Minutes", #selector(chooseItem(_:)), on: s.hideWhenIdle, tag: "hideWhenIdle")
         // The Touch Bar has its own text and timer settings; they only apply while it is on.
         if let tb = s.touchBar {
             menu.addItem(.separator())
@@ -448,9 +450,9 @@ final class MenuPanelViewController: NSViewController {
         return menu
     }
 
-    // Two choices behind one setting: the checked one is where the bot already is.
-    @objc private func moveBot(_ sender: NSMenuItem) {
-        if sender.state == .off { toggled("notchBar") }
+    // Two choices behind one setting: the checked one is already so.
+    @objc private func chooseItem(_ sender: NSMenuItem) {
+        if sender.state == .off { toggleItem(sender) }
     }
     @objc private func toggleItem(_ sender: NSMenuItem) {
         guard let key = sender.representedObject as? String else { return }
