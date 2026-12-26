@@ -82,6 +82,7 @@ struct BotClip {
     let length: Double
     var yaw: [BotKey] = [], pitch: [BotKey] = [], roll: [BotKey] = [] // degrees
     var x: [BotKey] = [], y: [BotKey] = [], squash: [BotKey] = [], scale: [BotKey] = []
+    var lids: [BotKey] = [] // how open the eyes rest; blinks close them further
     var blinks: [Double] = []
     var faces: [(t: Double, face: BotFace)] = []
 }
@@ -162,13 +163,60 @@ enum BotClips {
         scale: [k(0, 1), k(0.2, 0.88), k(2.1, 0.88), k(2.5, 1)],
         faces: [(0, .neutral), (0.3, .happy), (1.9, .neutral)])
 
-    // Idle is mostly Breathe; Look sometimes, Spin rarely.
+    static let leanIn = BotClip(
+        name: "Lean In", length: 3,
+        pitch: [k(0, 16), k(0.4, 16), k(1, 4, .over), k(2.1, 4), k(2.7, 16, .soft)],
+        roll: [k(0, 0), k(0.4, 0), k(1, -16, .over), k(1.5, -16), k(1.9, 12, .soft), k(2.2, 12), k(2.8, 0, .soft)],
+        scale: [k(0, 1), k(0.4, 1), k(1, 1.14, .over), k(2.2, 1.14), k(2.8, 1, .soft)],
+        blinks: [2.3],
+        faces: [(0, .neutral), (0.75, .inspect), (2.2, .neutral)])
+
+    static let victorySpin = BotClip(
+        name: "Victory Spin", length: 2.6,
+        yaw: [k(0, 0), k(0.35, 0), k(1.05, 360, .soft)],
+        pitch: [k(0, 0), k(0.3, -10, .soft), k(0.6, 14, .out), k(1.6, 10), k(2.3, 0)],
+        roll: [k(0, 0), k(1.1, 0), k(1.4, -12, .soft), k(1.75, 10, .soft), k(2.2, 0, .soft)],
+        y: [k(0, 0), k(0.35, 0), k(0.68, -2.6, .up), k(1.02, 0, .down), k(1.2, 0), k(1.38, -0.9, .up),
+            k(1.56, 0, .down)],
+        squash: [k(0, 0), k(0.12, 0), k(0.3, 0.16, .out), k(0.45, -0.05, .out), k(0.98, 0), k(1.07, 0.18, .out),
+                 k(1.3, 0, .over)],
+        scale: [k(0, 1), k(0.25, 0.88), k(2.1, 0.88), k(2.5, 1)],
+        faces: [(0, .neutral), (0.45, .happy), (2.1, .neutral)])
+
+    static let think = BotClip(
+        name: "Think", length: 5,
+        yaw: [k(0, 0), k(0.3, 0), k(1.1, 24, .over), k(2.4, 22), k(3.3, -22, .soft), k(4.2, -22), k(4.9, 0, .soft)],
+        pitch: [k(0, 0), k(0.3, 0), k(1.1, 24, .over), k(2.4, 22), k(2.85, 12), k(3.3, 24, .soft), k(4.2, 24),
+                k(4.9, 0, .soft)],
+        roll: [k(0, 0), k(0.3, 0), k(1.1, 12, .over), k(2.4, 12), k(3.3, -12, .soft), k(4.2, -12), k(4.9, 0, .soft)],
+        blinks: [0.9, 1.9, 2.8, 4.4])
+
+    static let stretch = BotClip(
+        name: "Stretch", length: 4,
+        pitch: [k(0, 0), k(0.6, -14, .soft), k(1.5, 22, .soft), k(2.1, 22), k(2.6, 0, .soft)],
+        roll: [k(0, 0), k(2.5, 0), k(2.68, -12), k(2.86, 11), k(3.04, -7), k(3.22, 4), k(3.45, 0)],
+        squash: [k(0, 0), k(0.6, 0.13, .soft), k(1.5, -0.13, .soft), k(2.1, -0.13), k(2.5, 0.05, .out), k(2.8, 0)],
+        blinks: [1.4, 3.5])
+
+    static let doze = BotClip(
+        name: "Doze", length: 6.5,
+        pitch: [k(0, 0), k(1.2, -9, .soft), k(1.7, -5), k(3, -24, .soft), k(4.6, -24), k(4.8, 14, .out),
+                k(5.5, 0, .soft)],
+        roll: [k(0, 0), k(3, 9, .soft), k(4.6, 9), k(4.8, 0, .out), k(5, 0), k(5.2, -14), k(5.6, 12),
+               k(6.1, 0, .soft)],
+        y: [k(0, 0), k(3, 0.6, .soft), k(4.6, 0.6), k(4.75, -1.4, .up), k(4.95, 0, .down)],
+        scale: [k(0, 1), k(3, 0.97), k(3.8, 1), k(4.6, 0.97), k(5, 1)],
+        lids: [k(0, 1), k(1.2, 0.45, .soft), k(1.7, 0.6), k(3, 0.08, .soft), k(4.6, 0.08), k(4.72, 1, .out)],
+        blinks: [5.8],
+        faces: [(0, .neutral), (4.65, .surprised), (5.8, .neutral)])
+
+    // Repeats set how often a clip plays: idle is mostly Breathe, waiting mostly hops.
     static func pool(_ state: BotState) -> [BotClip] {
         switch state {
-        case .idle: return [breathe, breathe, look, breathe, spin]
-        case .working: return [rock, scan, busy]
-        case .waiting: return [wait]
-        case .done: return [happy]
+        case .idle: return [breathe, breathe, look, breathe, spin, stretch, doze]
+        case .working: return [rock, scan, busy, think]
+        case .waiting: return [wait, wait, leanIn]
+        case .done: return [happy, victorySpin]
         }
     }
 
@@ -266,7 +314,8 @@ final class BotEngine {
             let rad = Double.pi / 180
             p = BotPose(yaw: value(clip.yaw, t, 0) * rad, pitch: value(clip.pitch, t, 0) * rad,
                         roll: value(clip.roll, t, 0) * rad, x: value(clip.x, t, 0), y: value(clip.y, t, 0),
-                        squash: value(clip.squash, t, 0), scale: value(clip.scale, t, 1))
+                        squash: value(clip.squash, t, 0), scale: value(clip.scale, t, 1),
+                        lids: value(clip.lids, t, 1))
         }
         // Reduce Motion: no glide between poses, the new one shows at once.
         if reduceMotion { bridgeFrom = nil } else { applyBridge(&p, now: now) }
@@ -300,7 +349,7 @@ final class BotEngine {
             face = next
             pendingFace = nil
         }
-        p.lids = lids
+        p.lids = min(p.lids, lids)
         p.face = face
         pose = p
         return p
@@ -328,6 +377,7 @@ final class BotEngine {
         p.y = plain(from.y, p.y)
         p.squash = plain(from.squash, p.squash)
         p.scale = plain(from.scale, p.scale)
+        p.lids = plain(from.lids, p.lids)
         if k >= 1 { bridgeFrom = nil }
     }
 }

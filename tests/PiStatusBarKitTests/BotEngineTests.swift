@@ -5,6 +5,12 @@ import XCTest
 final class BotEngineTests: XCTestCase {
     private let deg = Double.pi / 180
 
+    // States shuffle their clips, so try seeds until the wanted one plays first.
+    private func bot(_ state: BotState, playing name: String) throws -> BotEngine {
+        try XCTUnwrap((1...200).lazy.map { BotEngine(state: state, seed: $0, at: 0) }.first { $0.clipName == name },
+                      "\(name) never plays first")
+    }
+
     // MARK: easing and tracks
 
     func testEaseInOutHitsItsEndsAndMiddle() {
@@ -27,8 +33,8 @@ final class BotEngineTests: XCTestCase {
 
     // MARK: engine
 
-    func testWaitingStartsLookingUpAndHops() {
-        let bot = BotEngine(state: .waiting, at: 0)
+    func testWaitingStartsLookingUpAndHops() throws {
+        let bot = try bot(.waiting, playing: "Wait")
         let start = bot.frame(at: 0, reduceMotion: false)
         XCTAssertEqual(start.pitch, 16 * deg, accuracy: 1e-9)
         XCTAssertEqual(start.y, 0)
@@ -36,8 +42,8 @@ final class BotEngineTests: XCTestCase {
         XCTAssertEqual(bot.frame(at: 0.28, reduceMotion: false).y, -1.6, accuracy: 1e-9, "top of the hop")
     }
 
-    func testBlinkIsAnEventInTheClip() {
-        let bot = BotEngine(state: .waiting, at: 0)
+    func testBlinkIsAnEventInTheClip() throws {
+        let bot = try bot(.waiting, playing: "Wait")
         XCTAssertEqual(bot.frame(at: 0.85, reduceMotion: false).lids, 1)
         XCTAssertEqual(bot.frame(at: 0.9, reduceMotion: false).lids, 1, "the blink starts at the 0.9 s event")
         XCTAssertEqual(bot.frame(at: 0.9 + 0.26 * 0.45, reduceMotion: false).lids, 0.06, accuracy: 1e-6,
@@ -45,11 +51,32 @@ final class BotEngineTests: XCTestCase {
         XCTAssertEqual(bot.frame(at: 0.9 + 0.26, reduceMotion: false).lids, 1, "open again")
     }
 
-    func testFaceChangesThroughABlink() {
-        let bot = BotEngine(state: .done, at: 0)
+    func testFaceChangesThroughABlink() throws {
+        let bot = try bot(.done, playing: "Happy")
         XCTAssertEqual(bot.frame(at: 0.29, reduceMotion: false).face, .neutral)
         XCTAssertEqual(bot.frame(at: 0.31, reduceMotion: false).face, .neutral, "the eyes shut first")
         XCTAssertEqual(bot.frame(at: 0.31 + 0.26 * 0.5, reduceMotion: false).face, .happy, "swapped while shut")
+    }
+
+    func testDozeHoldsTheEyesNearlyShutThenWakes() throws {
+        let bot = try bot(.idle, playing: "Doze")
+        XCTAssertEqual(bot.frame(at: 0, reduceMotion: false).lids, 1)
+        XCTAssertEqual(bot.frame(at: 3.5, reduceMotion: false).lids, 0.08, accuracy: 1e-9)
+        XCTAssertEqual(bot.frame(at: 4.5, reduceMotion: false).lids, 0.08, accuracy: 1e-9, "second tick: still shut")
+        XCTAssertEqual(bot.frame(at: 5.5, reduceMotion: false).lids, 1, "awake")
+    }
+
+    func testInterruptedDozeEasesTheEyesOpen() throws {
+        let bot = try bot(.idle, playing: "Doze")
+        _ = bot.frame(at: 3.5, reduceMotion: false)
+        bot.set(.working, at: 3.5)
+        XCTAssertEqual(bot.frame(at: 3.5, reduceMotion: false).lids, 0.08, accuracy: 1e-9, "no snap")
+        XCTAssertEqual(bot.frame(at: 3.5 + 0.35, reduceMotion: false).lids, 1, accuracy: 1e-9)
+    }
+
+    func testReduceMotionKeepsTheEyesOpenDuringDoze() throws {
+        let bot = try bot(.idle, playing: "Doze")
+        XCTAssertEqual(bot.frame(at: 3.5, reduceMotion: true).lids, 1)
     }
 
     func testDoneHandsOverToIdleAndStaysThere() {
@@ -66,12 +93,12 @@ final class BotEngineTests: XCTestCase {
         let bot = BotEngine(state: .working, seed: 7, at: 0)
         var names: Set<String> = [bot.clipName]
         var t = 0.0
-        while t < 13 {
+        while t < 18 {
             _ = bot.frame(at: t, reduceMotion: false)
             names.insert(bot.clipName)
             t += 1 / 30
         }
-        XCTAssertEqual(names, ["Rock", "Scan", "Busy"], "one round of the shuffle plays every clip")
+        XCTAssertEqual(names, ["Rock", "Scan", "Busy", "Think"], "one round of the shuffle plays every clip")
     }
 
     func testFullTurnBridgesTheShortWayRound() {
@@ -152,14 +179,20 @@ final class BotEngineTests: XCTestCase {
         XCTAssertEqual(subpaths(BotShape.path(BotPose(yaw: .pi))), 1, "only the ball")
     }
 
-    func testHopsStayInsideTheMenuBarSlot() {
-        let bot = BotEngine(state: .done, at: 0)
-        var t = 0.0
-        while t < 2.6 {
-            let box = BotShape.path(bot.frame(at: t, reduceMotion: false)).boundingBoxOfPath
-            XCTAssertGreaterThanOrEqual(box.minY, -0.01, "t=\(t)")
-            XCTAssertLessThanOrEqual(box.maxY, 22.01, "t=\(t)")
-            t += 1 / 60
+    func testEveryClipStaysInsideTheMenuBarSlot() throws {
+        for state in [BotState.idle, .working, .waiting, .done] {
+            for clip in BotClips.pool(state) {
+                let bot = try bot(state, playing: clip.name)
+                var t = 0.0
+                while t < clip.length {
+                    let box = BotShape.path(bot.frame(at: t, reduceMotion: false)).boundingBoxOfPath
+                    XCTAssertGreaterThanOrEqual(box.minX, -0.01, "\(clip.name) t=\(t)")
+                    XCTAssertLessThanOrEqual(box.maxX, 22.01, "\(clip.name) t=\(t)")
+                    XCTAssertGreaterThanOrEqual(box.minY, -0.01, "\(clip.name) t=\(t)")
+                    XCTAssertLessThanOrEqual(box.maxY, 22.01, "\(clip.name) t=\(t)")
+                    t += 1 / 60
+                }
+            }
         }
     }
 }
