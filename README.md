@@ -22,7 +22,7 @@ finished. No window to open. No dock icon. Nothing to keep in the foreground.
 | The menu bar | A small bot (a ball with two eyes) that is busy while Pi thinks or runs a tool, hops while Pi waits for your approval, and cheers when a turn ends, plus the current step and a timer (`Editing  1m 1s`) |
 | The panel, **Now** (click the bot) | Your live sessions, each with a small orb whose motion shows what it is doing, the ones waiting for you first, and today's tokens and cost |
 | The panel, **Dashboard** | Tokens for a time range, cost, sessions, active days, tokens per day, and a ranking of models, projects, languages or tools |
-| The notch bar (top centre, with or without a real notch) | The bot and how many sessions are working. Hover to see every session; it opens by itself with **Allow** and **Deny** when Pi wants to run a risky command |
+| The notch bar (top centre, with or without a real notch) | The bot and how many sessions are working. Hover to see your sessions, and what Pi said last in each; it opens by itself with **Allow** and **Deny** when Pi wants to run a risky command |
 | The Touch Bar (MacBook Pro with a Touch Bar) | The same bot in the Control Strip. Tap it to open a bar with the current session's status; tap that to jump to the session |
 | The **⋯** menu in the panel | The timer, text, Touch Bar and sound settings, Report a Bug, About and Quit |
 
@@ -144,12 +144,13 @@ The **⋯** button opens a menu with the settings and app actions:
 The panel never takes the keyboard, so the app you are typing in keeps the focus. Click anywhere
 outside to dismiss it. Once you have clicked inside it, ⌘D opens the Dashboard, Esc closes it and ⌘Q quits.
 
-**Clicking a session** brings its terminal to the front, so you can go answer whatever Pi is asking. This works for known terminals: Terminal, iTerm, Warp, Visual Studio Code, Ghostty, Alacritty, WezTerm, Hyper and Rex. In Rex, tmux and cmux it goes to the exact pane. A session in another terminal shows no click target and you raise that window yourself, so a name from a session file can never launch an arbitrary app.
+**Clicking a session** brings its terminal to the front, so you can go answer whatever Pi is asking. This works for known terminals: Terminal, iTerm, Warp, Visual Studio Code, Ghostty, Alacritty, WezTerm, Hyper and Rex. In tmux and cmux it goes to the exact pane, and in Rex to the exact tab once you turn on **Remote Control** in Rex under Settings > General (without it, Rex opens on whichever tab it last showed); for tmux, the terminal that shows it comes forward too. A session in another terminal shows no click target and you raise that window yourself, so a name from a session file can never launch an arbitrary app.
 
 **The notch bar.** A black bar at the top centre of the screen: around the notch on a Mac that has one,
 the same shape in its place on a Mac that does not. It shows the bot and the number of working sessions.
-Move the mouse over it to see every session, and click one to jump to its terminal. On a Mac without a
-notch it covers the middle of the menu bar, which can hide menus of an app that has many.
+Move the mouse over it to see every session, and click one for its card: the start of Pi's latest reply,
+what it is doing now, and a button named after its terminal, such as **Open Ghostty**, that takes you
+there. With one session the card opens right away. On a Mac without a notch it covers the middle of the menu bar, which can hide menus of an app that has many.
 
 **Risky commands.** Pi asks before it runs a recursive `rm`, `sudo`, or `chmod`/`chown` with `777`. The
 question appears in the terminal and in the notch bar at once, with the full command. Answer in either

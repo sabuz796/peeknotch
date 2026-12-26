@@ -19,6 +19,8 @@
  *   sessionId:  "<pi session id>",
  *   sessionName:"my fix" (pi session name, may be ""),
  *   firstMessage:"fix the login" (start of the first prompt, names an unnamed session, may be ""),
+ *   lastMessage:"I changed the rule" (start of Pi's latest reply, may be ""),
+ *   detail:     "middleware.ts" (what the running tool works on, "" otherwise),
  *   term_program: "iTerm.app" | "" (for click-to-focus, may be ""),
  *   pid:        12345 (this pi process; the app uses kill(pid,0) for liveness),
  *   started:    true (false only for a merely-opened session with no activity yet),
@@ -95,6 +97,8 @@ interface StatusFile {
 	sessionId: string;
 	sessionName: string;
 	firstMessage: string;
+	lastMessage: string;
+	detail: string;
 	term_program: string;
 	terminalApp: string;
 	terminalWindowId: string;
@@ -141,6 +145,9 @@ const lastGood = new Map<string, { state: State; label: string; startedAt: numbe
 const prompting = new Set<string>();
 // How each session's first prompt starts: what tells unnamed sessions apart.
 const firstMessages = new Map<string, string>();
+// The start of Pi's latest reply, and what the running tool works on.
+const lastMessages = new Map<string, string>();
+const details = new Map<string, string>();
 // The risky command each session is asking about, if any.
 const requests = new Map<string, PermissionRequest>();
 
@@ -170,15 +177,32 @@ function sessionIdOf(ctx: ExtensionContext): string {
 	return "unknown";
 }
 
+const oneLine = (text: string, max: number): string => [...text.replace(/\s+/g, " ").trim()].slice(0, max).join("");
+
+function textOf(message: unknown, role: string): string {
+	const m = message as { role?: unknown; content?: unknown } | undefined;
+	if (m?.role !== role) return "";
+	return typeof m.content === "string" ? m.content
+		: Array.isArray(m.content) ? m.content.map((c) => (c?.type === "text" ? c.text : "")).join(" ") : "";
+}
+
+// The start of Pi's reply on one line, "" for anything else. Marks that only
+// make sense at the start of a line go; `code` and **bold** stay for the app.
+export function replyStart(message: unknown): string {
+	return oneLine(textOf(message, "assistant").replace(/^\s*(```.*|#+\s|[-*]\s)/gm, ""), 300);
+}
+
+// What a tool call works on: its command, its search, or the file's name.
+export function toolDetail(args: unknown): string {
+	const a = (args ?? {}) as Record<string, unknown>;
+	const file = typeof a.path === "string" ? path.basename(a.path) : "";
+	return oneLine(String([a.command, a.pattern].find((v) => typeof v === "string") ?? file), 120);
+}
+
 // The start of a user message on one line, "" for anything else. Pi expands a
 // skill command into the whole skill, so that is put back as it was typed.
 export function promptStart(message: unknown): string {
-	const m = message as { role?: unknown; content?: unknown } | undefined;
-	if (m?.role !== "user") return "";
-	const text = typeof m.content === "string" ? m.content
-		: Array.isArray(m.content) ? m.content.map((c) => (c?.type === "text" ? c.text : "")).join(" ") : "";
-	const typed = text.replace(/^<skill name="([^"]+)"[\s\S]*?<\/skill>/, "/skill:$1");
-	return [...typed.replace(/\s+/g, " ").trim()].slice(0, 80).join("");
+	return oneLine(textOf(message, "user").replace(/^<skill name="([^"]+)"[\s\S]*?<\/skill>/, "/skill:$1"), 80);
 }
 
 function statePath(id: string): string {
@@ -337,6 +361,8 @@ function writeState(
 		sessionId: id,
 		sessionName,
 		firstMessage: firstMessages.get(id) ?? "",
+		lastMessage: lastMessages.get(id) ?? "",
+		detail: state === "tool" ? (details.get(id) ?? "") : "",
 		term_program: process.env.TERM_PROGRAM || "",
 		terminalApp: typeof prev.terminalApp === "string" ? prev.terminalApp : "",
 		terminalWindowId: typeof prev.terminalWindowId === "string" ? prev.terminalWindowId : "",
@@ -604,13 +630,13 @@ export default function (pi: ExtensionAPI) {
 				sessionName = pi.getSessionName() || "";
 			} catch {}
 			try {
-				// A resumed or reloaded session already has its first prompt.
+				// A resumed or reloaded session already has its first prompt and
+				// Pi's last reply.
 				for (const e of ctx.sessionManager.getEntries()) {
-					const start = e.type === "message" ? promptStart(e.message) : "";
-					if (start) {
-						firstMessages.set(id, start);
-						break;
-					}
+					if (e.type !== "message") continue;
+					const start = promptStart(e.message), reply = replyStart(e.message);
+					if (start && !firstMessages.has(id)) firstMessages.set(id, start);
+					if (reply) lastMessages.set(id, reply);
 				}
 			} catch {}
 			writeAtomic(statePath(id), {
@@ -621,6 +647,8 @@ export default function (pi: ExtensionAPI) {
 				sessionId: id,
 				sessionName,
 				firstMessage: firstMessages.get(id) ?? "",
+				lastMessage: lastMessages.get(id) ?? "",
+				detail: "",
 				term_program: process.env.TERM_PROGRAM || "",
 				terminalApp: "",
 				terminalWindowId: "",
@@ -649,10 +677,13 @@ export default function (pi: ExtensionAPI) {
 	pi.on("agent_start", safe(onRunStart));
 
 	// The first prompt arrives after the run started: show it now, not at the
-	// next tool call.
+	// next tool call. A reply is followed at once by a tool call or the end of
+	// the run, and that write carries it.
 	pi.on("message_end", async (event, ctx) => {
 		try {
 			const id = sessionIdOf(ctx);
+			const reply = replyStart(event.message);
+			if (reply) lastMessages.set(id, reply);
 			const start = firstMessages.has(id) ? "" : promptStart(event.message);
 			if (!start) return;
 			firstMessages.set(id, start);
@@ -679,6 +710,7 @@ export default function (pi: ExtensionAPI) {
 		try {
 			if (event.parentToolCallId) return;
 			const name = event.toolName || "";
+			details.set(sessionIdOf(ctx), toolDetail(event.args));
 			writeState(ctx, pi, "tool", TOOL_LABELS[name] || (name ? `Using ${name}` : "Using tool"), {
 				started: true,
 			});
@@ -761,6 +793,8 @@ export default function (pi: ExtensionAPI) {
 			lastGood.delete(id);
 			prompting.delete(id);
 			firstMessages.delete(id);
+			lastMessages.delete(id);
+			details.delete(id);
 			stopBeatIfIdle();
 		} catch {}
 	});

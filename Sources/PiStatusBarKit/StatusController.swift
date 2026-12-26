@@ -141,6 +141,7 @@ final class StatusController: NSObject {
         }
         iconView.mirrorsChanged()
         notch.answered = { [weak self] ask, allow in self?.answer(ask, allow: allow) }
+        notch.card = { [weak self] id in self?.notchCard(id: id) }
         notch.focusRequested = { [weak self] id in self?.focusSession(id: id) }
         if d.object(forKey: "notchBar") == nil || d.bool(forKey: "notchBar") { notch.setOn(true) }
         render(label: "", bot: .idle, startedAt: 0)

@@ -159,12 +159,58 @@ final class SessionRulesTests: XCTestCase {
         XCTAssertEqual(terminalAppName("rex"), "Rex")
     }
 
-    func testRexFocusTakesOnlyAFullBlockId() {
-        XCTAssertEqual(rexFocusCommand("block:01a2-ff").map { Array($0.dropFirst()) },
-                       ["focus", "--autostart=false", "-s", "block:01a2-ff", "block:01a2-ff"])
-        XCTAssertNil(rexFocusCommand("--server=ssh://example.test"), "a pane must never read as an option")
-        XCTAssertNil(rexFocusCommand("left"), "a direction is not a pane")
-        XCTAssertNil(rexFocusCommand("block:01a2 --wrap"))
+    func testTheTerminalIsNamedByItsPaneThenItsApp() {
+        func name(_ app: String, _ pane: String, _ term: String) -> String? {
+            terminalName(Session(json: ["terminalApp": app, "terminalWindowId": pane, "term_program": term], id: "s"))
+        }
+        XCTAssertEqual(name("tmux", "%3", "tmux"), "tmux")
+        XCTAssertEqual(name("cmux", "pane:1", "ghostty"), "cmux")
+        XCTAssertEqual(name("Rex", "block:1", "rex"), "Rex")
+        XCTAssertEqual(name("", "", "ghostty"), "Ghostty")
+        XCTAssertEqual(name("", "", "Apple_Terminal"), "Terminal")
+        XCTAssertNil(name("Evil", "1", "ghostty"), "a click would do nothing")
+        XCTAssertNil(name("", "", "something-else"))
+    }
+
+    func testTheLatestTmuxClientIsRaised() {
+        XCTAssertEqual(tmuxClient("100 41\n300 43\n200 42"), 43)
+        XCTAssertNil(tmuxClient(""))
+        XCTAssertNil(tmuxClient("no server running"))
+    }
+
+    func testParentPid() {
+        XCTAssertEqual(SessionRules.parentPid(getpid()), getppid())
+        XCTAssertNil(SessionRules.parentPid(1), "launchd is the top")
+        XCTAssertNil(SessionRules.parentPid(-1))
+    }
+
+    func testRexLookupTakesOnlyAFullBlockId() {
+        XCTAssertEqual(rexInspectCommand("block:01a2-ff").map { Array($0.dropFirst()) },
+                       ["session", "inspect", "block:01a2-ff", "--autostart=false", "--json"])
+        XCTAssertNil(rexInspectCommand("--server=ssh://example.test"), "a pane must never read as an option")
+        XCTAssertNil(rexInspectCommand("left"), "a direction is not a pane")
+        XCTAssertNil(rexInspectCommand("block:01a2 --wrap"))
+    }
+
+    func testRexShowsTheTabThatHoldsThePane() {
+        func shown(_ pane: String, clients: String) -> [String]? {
+            rexShowCommand(pane, inspected: """
+            {"session_id":"session:s","active_window_id":"window:1","clients":\(clients),"windows":[
+             {"window_id":"window:1","layers":[{"blocks":[{"block_id":"block:a"}]}]},
+             {"window_id":"window:2","layers":[{"blocks":[{"block_id":"block:b"},{"block_id":"block:c"}]}]}]}
+            """).map { Array($0.dropFirst()) }
+        }
+        let phoneAndMac = """
+        [{"client_id":"client:cli","info":{"kind":"cli"},"principal":{"transport":"unix"}},{"client_id":"client:x"},
+         {"client_id":"client:phone","info":{"kind":"app"},"principal":{"transport":"relay"}},
+         {"client_id":"client:mac","info":{"kind":"app"},"principal":{"transport":"unix"}}]
+        """
+        XCTAssertEqual(shown("block:c", clients: phoneAndMac),
+                       ["--autostart=false", "-C", "client:mac", "do", "session.select", "session_id=session:s", "window_id=window:2"])
+        XCTAssertEqual(shown("block:a", clients: "[]"),
+                       ["--autostart=false", "do", "session.select", "session_id=session:s", "window_id=window:1"])
+        XCTAssertNil(shown("block:closed", clients: "[]"))
+        XCTAssertNil(rexShowCommand("block:a", inspected: "no session"))
     }
 
     func testUnknownTermProgramNamesNoApp() {

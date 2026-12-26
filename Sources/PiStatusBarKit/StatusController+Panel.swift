@@ -93,8 +93,8 @@ extension StatusController {
 
     // A pane id is an exact target; without one the terminal app is raised.
     static func focusHint(_ s: Session) -> String {
-        if !s.terminalWindowId.isEmpty { return "Focus this session in \(s.terminalApp)" }
-        return terminalAppName(s.termProgram).map { "Bring \($0) to the front" } ?? ""
+        guard let name = terminalName(s) else { return "" }
+        return name == s.terminalApp ? "Focus this session in \(name)" : "Bring \(name) to the front"
     }
 
     // ⌘D: the Dashboard view of the same popover.
@@ -211,6 +211,10 @@ extension StatusController {
         refreshNotch()
     }
 
+    func notchCard(id: String) -> NotchRules.Card? {
+        sessions[id].map { NotchRules.card($0, finishedAt: finishedAt[id], now: Date().timeIntervalSince1970) }
+    }
+
     func focusSession(id: String) {
         guard let s = sessions[id] else { return }
         focusSession(id: s.id, app: s.terminalApp, pane: s.terminalWindowId,
@@ -230,16 +234,28 @@ extension StatusController {
             var failed = false
             switch app {
             case "cmux":
+                _ = Self.runCLI(["open", "-a", "cmux"])
                 var args = ["cmux", "focus-pane", "--pane", pane]
                 if !workspace.isEmpty { args += ["--workspace", workspace] }
                 failed = Self.runCLILogged(args) != 0
             case "tmux":
                 failed = Self.runCLILogged(["tmux", "select-window", "-t", pane]) != 0
-                if !failed { _ = Self.runCLI(["tmux", "select-pane", "-t", pane]) }
+                if !failed {
+                    _ = Self.runCLI(["tmux", "select-pane", "-t", pane])
+                    // tmux runs inside another terminal: raise the one showing it.
+                    let clients = Self.runCLI(["tmux", "list-clients", "-t", pane, "-F", "#{client_activity} #{client_pid}"]).out
+                    if let app = tmuxClient(clients).flatMap(Self.hostApp) { _ = Self.runCLI(["open", app.path]) }
+                }
             case "Rex":
                 _ = Self.runCLI(["open", "-a", "Rex"])
-                guard let command = rexFocusCommand(pane) else { return }
-                failed = Self.runCLILogged(command) != 0
+                guard let inspect = rexInspectCommand(pane) else { return }
+                let found = Self.runCLI(inspect)
+                if let show = rexShowCommand(pane, inspected: found.out) {
+                    // A refusal means Remote Control is off, not a stale pane.
+                    _ = Self.runCLILogged(show)
+                } else {
+                    failed = true
+                }
             default:
                 return
             }
@@ -255,19 +271,30 @@ extension StatusController {
         }
     }
 
+    // The app a process runs in: its nearest ancestor that is a normal app.
+    static func hostApp(of pid: Int32) -> URL? {
+        var next: Int32? = pid
+        for _ in 0..<16 {
+            guard let pid = next else { return nil }
+            if let app = NSRunningApplication(processIdentifier: pid), app.activationPolicy == .regular { return app.bundleURL }
+            next = SessionRules.parentPid(pid)
+        }
+        return nil
+    }
+
     // Runs a CLI and logs command + exit, so a silent focus failure in the
     // field (a GUI PATH, a stale pane id) leaves evidence in log.jsonl.
     private static func runCLILogged(_ args: [String]) -> Int32 {
-        let (status, stderr) = runCLI(args)
+        let (status, _, stderr) = runCLI(args)
         logEvent(level: "info", source: "app", event: "focus-cli",
                  ["cmd": args.joined(separator: " "), "exit": String(status), "stderr": stderr])
         return status
     }
 
     // Runs the CLI and waits, with the shared 2 s timeout. Returns the exit
-    // status and stderr, or (-1, "") when the tool could not be launched or
-    // ran too long.
-    private static func runCLI(_ args: [String]) -> (Int32, String) {
+    // status, stdout and stderr, or -1 and nothing when the tool could not be
+    // launched or ran too long.
+    private static func runCLI(_ args: [String]) -> (status: Int32, out: String, err: String) {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         p.arguments = args
@@ -278,8 +305,8 @@ extension StatusController {
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:" + (env["PATH"] ?? "/usr/bin:/bin")
         p.environment = env
-        let errPipe = Pipe()
-        p.standardOutput = FileHandle.nullDevice
+        let outPipe = Pipe(), errPipe = Pipe()
+        p.standardOutput = outPipe
         p.standardError = errPipe
         // Set before run(): a fast command can exit before a later assignment.
         let sem = DispatchSemaphore(value: 0)
@@ -287,17 +314,19 @@ extension StatusController {
         do {
             try p.run()
         } catch {
-            return (-1, "")
+            return (-1, "", "")
         }
         if sem.wait(timeout: .now() + 2) == .timedOut {
             p.terminate()
             p.waitUntilExit()
-            return (-1, "")
+            return (-1, "", "")
         }
         p.waitUntilExit()
-        let data = errPipe.fileHandleForReading.readDataToEndOfFile()
-        let stderr = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return (p.terminationStatus, stderr)
+        func text(_ pipe: Pipe) -> String {
+            String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return (p.terminationStatus, text(outPipe), text(errPipe))
     }
 
     // Serializes focus calls so rapid clicks do not interleave.

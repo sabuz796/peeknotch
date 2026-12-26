@@ -145,7 +145,7 @@ enum SessionReading {
         }
     }
 
-    // A name that reads well inside a sentence: never the first prompt.
+    // The name before the first prompt is considered.
     static func shortName(_ s: Session) -> String {
         !s.sessionName.isEmpty ? s.sessionName : (s.project.isEmpty ? "session" : s.project)
     }

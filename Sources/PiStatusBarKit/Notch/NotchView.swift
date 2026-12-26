@@ -1,22 +1,36 @@
 import Cocoa
 
 // The notch bar's contents: a top strip that is always there (bot and count),
-// and below it the question and the sessions, laid out at the open width so
-// nothing reflows while the bar grows.
+// and below it one session's card or question and the list, laid out at the
+// open width so nothing reflows while the bar grows.
 final class NotchView: NSView {
     // Pure white like the bar's text, and never dimmed: it is the only thing
     // on an idle bar.
     let mark = BotView(ink: .white)
     let count = panelLabel("", font: .monospacedDigitSystemFont(ofSize: 13, weight: .semibold))
     let list = SessionListView()
-    let card = NSStackView()
+    let back = NotchButton("‹ All", fill: .clear, text: .secondaryLabelColor, font: .systemFont(ofSize: 12), height: 24)
+    let header = NSView() // whose card or question this is
+    let session = NSStackView() // what Pi said and is doing, and the way there
+    let open = NotchButton("", fill: .white, text: .black)
+    let message = NSTextField(wrappingLabelWithString: "")
+    let live = panelLabel("", font: .systemFont(ofSize: 12), color: .secondaryLabelColor)
+    let name = panelLabel("", font: .systemFont(ofSize: 13, weight: .medium))
+    let status = panelLabel("", font: .monospacedDigitSystemFont(ofSize: 12, weight: .semibold))
+    let question = NSStackView()
     let deny = NotchButton("Deny", fill: NSColor(white: 0.2, alpha: 1), text: .white)
     let allow = NotchButton("Allow", fill: .white, text: .black)
 
     var hoverChanged: (Bool) -> Void = { _ in }
     var answerClicked: (Bool) -> Void = { _ in }
+    var backClicked: () -> Void = {}
+    var openClicked: (String) -> Void = { _ in }
 
-    private let title = panelLabel("", font: .systemFont(ofSize: 14, weight: .semibold))
+    private var card: NotchRules.Card?
+    private var asking = false
+    private let mini = SessionMarkView(state: .idle)
+    private let project = panelLabel("", font: .systemFont(ofSize: 12), color: .secondaryLabelColor)
+    private let title = panelLabel("Wants to run a risky command", font: .systemFont(ofSize: 14, weight: .semibold))
     private let note = panelLabel("", font: .systemFont(ofSize: 12), color: .secondaryLabelColor)
     private let command = NSTextField(wrappingLabelWithString: "")
     private let scroll = NSScrollView()
@@ -38,14 +52,16 @@ final class NotchView: NSView {
         let strip = NSView()
         strip.translatesAutoresizingMaskIntoConstraints = false
         mark.translatesAutoresizingMaskIntoConstraints = false
-        [mark, count].forEach(strip.addSubview)
+        [mark, back, count].forEach(strip.addSubview)
         body.orientation = .vertical
         body.alignment = .centerX
         body.spacing = 6
         body.edgeInsets = NSEdgeInsets(top: 4, left: 0, bottom: 12, right: 0)
         body.translatesAutoresizingMaskIntoConstraints = false
-        buildCard()
-        for v in [card, list, empty] as [NSView] { body.addArrangedSubview(v) }
+        buildHeader()
+        buildSession()
+        buildQuestion()
+        for v in [header, session, question, list, empty] as [NSView] { body.addArrangedSubview(v) }
         [strip, body].forEach(addSubview)
         stripHeight = strip.heightAnchor.constraint(equalToConstant: 24)
         NSLayoutConstraint.activate([
@@ -57,13 +73,20 @@ final class NotchView: NSView {
             mark.heightAnchor.constraint(equalToConstant: BotShape.canvas),
             mark.leadingAnchor.constraint(equalTo: strip.leadingAnchor, constant: 9),
             mark.centerYAnchor.constraint(equalTo: strip.centerYAnchor),
+            // Up here because the list can be shorter than a card: lower down, the
+            // click would leave the mouse outside the bar, and close it. Short,
+            // to fit beside a real notch.
+            back.leadingAnchor.constraint(equalTo: mark.trailingAnchor, constant: 1),
+            back.centerYAnchor.constraint(equalTo: strip.centerYAnchor),
             count.trailingAnchor.constraint(equalTo: strip.trailingAnchor, constant: -12),
             count.centerYAnchor.constraint(equalTo: strip.centerYAnchor),
             body.topAnchor.constraint(equalTo: strip.bottomAnchor),
             body.centerXAnchor.constraint(equalTo: centerXAnchor),
             body.widthAnchor.constraint(equalToConstant: NotchRules.openWidth),
             list.widthAnchor.constraint(equalTo: body.widthAnchor),
-            card.widthAnchor.constraint(equalToConstant: Self.inner),
+            header.widthAnchor.constraint(equalTo: body.widthAnchor),
+            session.widthAnchor.constraint(equalToConstant: Self.inner),
+            question.widthAnchor.constraint(equalToConstant: Self.inner),
         ])
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
                                        owner: self, userInfo: nil))
@@ -78,12 +101,18 @@ final class NotchView: NSView {
         return body.fittingSize.height
     }
 
-    func setOpen(_ open: Bool, listShown: Bool, barHeight: CGFloat) {
+    func setOpen(_ open: Bool, hovered: Bool, barHeight: CGFloat) {
         stripHeight.constant = barHeight
         layer?.cornerRadius = open ? 22 : 10
         body.isHidden = !open
-        list.isHidden = !listShown || list.sessionOrder.isEmpty
-        empty.isHidden = !listShown || !list.sessionOrder.isEmpty
+        let many = list.sessionOrder.count > 1, none = list.sessionOrder.isEmpty
+        header.isHidden = card == nil
+        question.isHidden = !asking
+        session.isHidden = asking || card == nil || !hovered
+        back.isHidden = session.isHidden || !many
+        // Beside a question the list is there for the other sessions.
+        list.isHidden = !hovered || !(asking ? many : card == nil && !none)
+        empty.isHidden = !hovered || asking || card != nil || !none
     }
 
     func show(_ rows: [MenuPanelViewController.SessionRow]) {
@@ -95,14 +124,112 @@ final class NotchView: NSView {
         count.setAccessibilityLabel(waiting ? "Pi is waiting for you" : "\(working) working")
     }
 
-    // MARK: the question
+    // MARK: one session
 
     // Changed in place: replacing a button between mouse down and up would
     // lose the click.
-    func show(_ ask: NotchRules.Ask?, waiting: Int) {
-        card.isHidden = ask == nil
-        guard let ask else { return }
-        title.stringValue = "\(ask.name) wants to run a risky command"
+    func show(_ card: NotchRules.Card?, ask: NotchRules.Ask?, waiting: Int) {
+        if let card, card != self.card {
+            mini.show(card.orb, badge: card.badge)
+            name.stringValue = card.name
+            project.stringValue = card.project
+            status.stringValue = "● " + card.status
+            status.setAccessibilityLabel(card.status)
+            status.textColor = switch card.state {
+            case .waiting: .systemRed
+            case .working: .systemBlue
+            case .done: .systemGreen
+            default: .secondaryLabelColor
+            }
+            message.attributedStringValue = Self.styled(card.message)
+            let line = NSMutableAttributedString(string: SessionReading.joined([card.live, card.detail], separator: " "))
+            let tail = (card.detail as NSString).length
+            line.addAttribute(.font, value: NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular),
+                              range: NSRange(location: line.length - tail, length: tail))
+            live.attributedStringValue = line
+            open.label = card.terminal.map { "Open \($0)" } ?? ""
+            open.isHidden = card.terminal == nil
+        }
+        self.card = card
+        asking = ask != nil
+        if let ask { show(ask, waiting: waiting) }
+    }
+
+    // Pi's `code` and **bold**, on one line each as they came. Nothing in the
+    // text can load or open anything: links are only their words here.
+    static func styled(_ text: String) -> NSAttributedString {
+        let parsed = (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+            ?? AttributedString(text)
+        let out = NSMutableAttributedString()
+        for run in parsed.runs {
+            let kind = run.inlinePresentationIntent ?? []
+            let font: NSFont = kind.contains(.code) ? .monospacedSystemFont(ofSize: 12, weight: .regular)
+                : .systemFont(ofSize: 13, weight: kind.contains(.stronglyEmphasized) ? .semibold : .regular)
+            out.append(NSAttributedString(string: String(parsed[run.range].characters),
+                                          attributes: [.font: font, .foregroundColor: NSColor.labelColor]))
+        }
+        return out
+    }
+
+    private func buildHeader() {
+        header.translatesAutoresizingMaskIntoConstraints = false
+        [mini, name, project, status].forEach(header.addSubview)
+        status.setContentCompressionResistancePriority(.required, for: .horizontal)
+        for v in [name, project] { v.setContentCompressionResistancePriority(.defaultLow, for: .horizontal) }
+        // The same places as on a row, so opening a card keeps the name still.
+        NSLayoutConstraint.activate([
+            header.heightAnchor.constraint(equalToConstant: 44),
+            mini.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 14),
+            mini.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+            name.leadingAnchor.constraint(equalTo: mini.trailingAnchor, constant: 10),
+            name.bottomAnchor.constraint(equalTo: header.centerYAnchor, constant: 1),
+            name.trailingAnchor.constraint(lessThanOrEqualTo: status.leadingAnchor, constant: -8),
+            project.leadingAnchor.constraint(equalTo: name.leadingAnchor),
+            project.topAnchor.constraint(equalTo: header.centerYAnchor, constant: 1),
+            project.trailingAnchor.constraint(lessThanOrEqualTo: status.leadingAnchor, constant: -8),
+            status.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -16),
+            status.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+        ])
+    }
+
+    // Always the same height, however much Pi says, so the button never moves
+    // away from the mouse.
+    private func buildSession() {
+        message.maximumNumberOfLines = 3
+        message.cell?.truncatesLastVisibleLine = true
+        message.isSelectable = false
+        message.preferredMaxLayoutWidth = Self.inner
+        for v in [message, live] { v.setContentCompressionResistancePriority(.defaultLow, for: .horizontal) }
+        let foot = NSView()
+        open.translatesAutoresizingMaskIntoConstraints = false
+        foot.addSubview(open)
+        session.orientation = .vertical
+        session.alignment = .leading
+        session.spacing = 8
+        for v in [message, live, foot] as [NSView] {
+            session.addArrangedSubview(v)
+            v.widthAnchor.constraint(equalTo: session.widthAnchor).isActive = true
+        }
+        NSLayoutConstraint.activate([
+            message.heightAnchor.constraint(equalToConstant: 50),
+            live.heightAnchor.constraint(equalToConstant: 16),
+            foot.heightAnchor.constraint(equalToConstant: 32),
+            open.trailingAnchor.constraint(equalTo: foot.trailingAnchor),
+            open.topAnchor.constraint(equalTo: foot.topAnchor),
+        ])
+        back.setAccessibilityLabel("All sessions")
+        for (button, action) in [(open, #selector(openTerminal)), (back, #selector(goBack))] {
+            button.target = self
+            button.action = action
+        }
+    }
+
+    @objc private func openTerminal() { if let card { openClicked(card.id) } }
+    @objc private func goBack() { backClicked() }
+
+    // MARK: the question
+
+    private func show(_ ask: NotchRules.Ask, waiting: Int) {
         let text = NotchRules.visible(ask.command)
         if command.stringValue != text {
             command.stringValue = text
@@ -120,11 +247,11 @@ final class NotchView: NSView {
         note.isHidden = note.stringValue.isEmpty
     }
 
-    private func buildCard() {
-        card.orientation = .vertical
-        card.alignment = .leading
-        card.spacing = 8
-        card.setHuggingPriority(.required, for: .vertical)
+    private func buildQuestion() {
+        question.orientation = .vertical
+        question.alignment = .leading
+        question.spacing = 8
+        question.setHuggingPriority(.required, for: .vertical)
         command.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
         command.textColor = .white
         command.lineBreakMode = .byCharWrapping
@@ -140,12 +267,12 @@ final class NotchView: NSView {
         let buttons = NSStackView(views: [deny, allow])
         buttons.distribution = .fillEqually
         buttons.spacing = 8
-        for v in [title, note, scroll, buttons] as [NSView] { card.addArrangedSubview(v) }
+        for v in [title, note, scroll, buttons] as [NSView] { question.addArrangedSubview(v) }
         NSLayoutConstraint.activate([
             commandHeight,
-            title.widthAnchor.constraint(lessThanOrEqualTo: card.widthAnchor),
-            scroll.widthAnchor.constraint(equalTo: card.widthAnchor),
-            buttons.widthAnchor.constraint(equalTo: card.widthAnchor),
+            title.widthAnchor.constraint(lessThanOrEqualTo: question.widthAnchor),
+            scroll.widthAnchor.constraint(equalTo: question.widthAnchor),
+            buttons.widthAnchor.constraint(equalTo: question.widthAnchor),
         ])
         for b in [deny, allow] {
             b.target = self
@@ -158,16 +285,29 @@ final class NotchView: NSView {
 
 // A flat filled button. The bar is never key, so it takes the first click.
 final class NotchButton: NSButton {
-    convenience init(_ title: String, fill: NSColor, text: NSColor) {
+    private var attributes: [NSAttributedString.Key: Any] = [:]
+    private var height: CGFloat = 32
+
+    var label: String {
+        get { title }
+        set { attributedTitle = NSAttributedString(string: newValue, attributes: attributes) }
+    }
+
+    convenience init(_ title: String, fill: NSColor, text: NSColor,
+                     font: NSFont = .systemFont(ofSize: 13, weight: .semibold), height: CGFloat = 32) {
         self.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
         isBordered = false
         wantsLayer = true
         layer?.backgroundColor = fill.cgColor
         layer?.cornerRadius = 9
-        attributedTitle = NSAttributedString(string: title, attributes: [
-            .foregroundColor: text, .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
-        ])
-        heightAnchor.constraint(equalToConstant: 32).isActive = true
+        attributes = [.foregroundColor: text, .font: font]
+        self.height = height
+        label = title
+        heightAnchor.constraint(equalToConstant: height).isActive = true
+    }
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: attributedTitle.size().width.rounded(.up) + height, height: NSView.noIntrinsicMetric)
     }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

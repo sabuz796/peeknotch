@@ -52,6 +52,8 @@ struct Session {
     var cwd: String
     var sessionName: String
     var firstMessage: String
+    var lastMessage: String
+    var detail: String
     var termProgram: String
     var terminalApp: String
     var terminalWindowId: String
@@ -71,6 +73,8 @@ struct Session {
         self.cwd = o["cwd"] as? String ?? ""
         self.sessionName = o["sessionName"] as? String ?? ""
         self.firstMessage = o["firstMessage"] as? String ?? ""
+        self.lastMessage = o["lastMessage"] as? String ?? ""
+        self.detail = o["detail"] as? String ?? ""
         self.termProgram = o["term_program"] as? String ?? ""
         self.terminalApp = o["terminalApp"] as? String ?? ""
         self.terminalWindowId = o["terminalWindowId"] as? String ?? ""
@@ -103,17 +107,63 @@ func terminalAppName(_ termProgram: String) -> String? {
     }
 }
 
+// What a click on this session opens, by name, or nil when there is nothing to
+// open. A pane's app is one of the three the focus code can drive.
+func terminalName(_ s: Session) -> String? {
+    if s.terminalWindowId.isEmpty || s.terminalApp.isEmpty { return terminalAppName(s.termProgram) }
+    return ["cmux", "tmux", "Rex"].contains(s.terminalApp) ? s.terminalApp : nil
+}
+
+// The tmux client used last, from `tmux list-clients` lines of "activity pid".
+func tmuxClient(_ listing: String) -> Int32? {
+    listing.split(separator: "\n").compactMap { line -> (Int, Int32)? in
+        let parts = line.split(separator: " ")
+        guard parts.count == 2, let activity = Int(parts[0]), let pid = Int32(parts[1]) else { return nil }
+        return (activity, pid)
+    }.max { $0.0 < $1.0 }?.1
+}
+
 // Rex's command line tool. It ships inside the app's support folder and is on
 // no PATH.
 let rexCLI = NSHomeDirectory() + "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
 
-// The command that shows a Rex pane, or nil for anything but a full block id:
-// the value comes from a state file and must never read as an option.
-// shortcut: picks the tab inside the pane's own Rex session; a window showing
-// another session stays on it, switch that too if people run several.
-func rexFocusCommand(_ pane: String) -> [String]? {
+// Asks Rex for the session that holds a pane, or nil for anything but a full
+// block id: the value comes from a state file and must never read as an option.
+func rexInspectCommand(_ pane: String) -> [String]? {
     guard pane.range(of: "^block:[0-9a-f-]+$", options: .regularExpression) != nil else { return nil }
-    return [rexCLI, "focus", "--autostart=false", "-s", pane, pane]
+    return [rexCLI, "session", "inspect", pane, "--autostart=false", "--json"]
+}
+
+// Shows a pane's tab in the Rex window, from what the command above printed.
+// `rex focus` is not enough: it moves the server's idea of the active tab, which
+// the window does not follow. Rex allows this one only with Remote Control on.
+func rexShowCommand(_ pane: String, inspected: String) -> [String]? {
+    struct Reply: Decodable {
+        struct Client: Decodable {
+            struct Info: Decodable { let kind: String? }
+            struct Principal: Decodable { let transport: String? }
+            let client_id: String
+            let info: Info?
+            let principal: Principal?
+        }
+        struct Window: Decodable {
+            struct Layer: Decodable { let blocks: [Block]? }
+            struct Block: Decodable { let block_id: String }
+            let window_id: String
+            let layers: [Layer]?
+        }
+        let session_id: String
+        let windows: [Window]
+        let clients: [Client]?
+    }
+    guard let reply = try? JSONDecoder().decode(Reply.self, from: Data(inspected.utf8)),
+          let window = reply.windows.first(where: { w in
+              (w.layers ?? []).contains { ($0.blocks ?? []).contains { $0.block_id == pane } }
+          }) else { return nil }
+    // The app on this Mac, not a paired phone. Without one Rex picks the only app.
+    let app = reply.clients?.first { $0.info?.kind == "app" && $0.principal?.transport == "unix" }
+    return [rexCLI, "--autostart=false"] + (app.map { ["-C", $0.client_id] } ?? [])
+        + ["do", "session.select", "session_id=" + reply.session_id, "window_id=" + window.window_id]
 }
 
 enum SessionRules {
@@ -185,6 +235,15 @@ enum SessionRules {
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)
         guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
         return Double(info.pbi_start_tvsec)
+    }
+
+    // The process that started this one. The short form also answers for other
+    // users' processes: Terminal starts each shell through root's `login`.
+    static func parentPid(_ pid: Int32) -> Int32? {
+        var info = proc_bsdshortinfo()
+        let size = Int32(MemoryLayout<proc_bsdshortinfo>.size)
+        guard pid > 1, proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &info, size) == size else { return nil }
+        return Int32(info.pbsi_ppid)
     }
 
     // MARK: files

@@ -66,7 +66,7 @@ test("pi-statusbar extension state machine", async (t) => {
 	});
 
 	const extensionPath = fileURLToPath(new URL("../extensions/pi-statusbar.ts", import.meta.url));
-	const { default: register, paneFromTmux, paneFromCmux, paneFromRex, promptStart } = await import(extensionPath);
+	const { default: register, paneFromTmux, paneFromCmux, paneFromRex, promptStart, replyStart, toolDetail } = await import(extensionPath);
 
 	const handlers = {};
 	const pi = {
@@ -81,7 +81,7 @@ test("pi-statusbar extension state machine", async (t) => {
 	const stateFile = path.join(statusDir, "state.d", "sess-1.json");
 	const readState = () => JSON.parse(fs.readFileSync(stateFile, "utf8"));
 	const stateDirPath = path.join(statusDir, "state.d");
-	const TOTAL = 44;
+	const TOTAL = 52;
 	const done = [];
 
 	function step(name, fn) {
@@ -300,7 +300,8 @@ test("pi-statusbar extension state machine", async (t) => {
 		const ctx3 = { cwd: "/tmp/third", sessionManager: { getSessionId: () => "sess-3", getEntries: () => [
 			{ type: "message", message: { role: "assistant", content: "hello" } },
 			{ type: "message", message: { role: "user", content: "resumed work" } },
-			{ type: "message", message: { role: "user", content: "more" } }] } };
+			{ type: "message", message: { role: "user", content: "more" } },
+			{ type: "message", message: { role: "assistant", content: [{ type: "text", text: "all done" }] } }] } };
 		await handlers.session_start(undefined, ctx3);
 		step("P a resumed session has its first prompt from the start", () =>
 			assert.strictEqual(JSON.parse(fs.readFileSync(path.join(statusDir, "state.d", "sess-3.json"), "utf8")).firstMessage,
@@ -314,6 +315,32 @@ test("pi-statusbar extension state machine", async (t) => {
 				content: '<skill name="rex" location="/x">\nlong body\n</skill>\n\nopen a tab' }), "/skill:rex open a tab"));
 		step("P a long prompt is cut to 80 characters", () =>
 			assert.strictEqual(promptStart({ role: "user", content: "🙂".repeat(100) }), "🙂".repeat(80)));
+
+		// R. Pi's latest reply and what the running tool works on.
+		step("R a resumed session has Pi's last reply from the start", () =>
+			assert.strictEqual(JSON.parse(fs.readFileSync(path.join(statusDir, "state.d", "sess-3.json"), "utf8")).lastMessage, "all done"));
+		await handlers.message_end({ message: { role: "assistant", content: [{ type: "text", text: "Looking at `a.ts`" }, { type: "toolCall" }] } }, ctx2);
+		await handlers.tool_execution_start({ toolName: "edit", args: { path: "/tmp/second/a.ts" } }, ctx2);
+		step("R a tool call carries the reply and the file", () => {
+			assert.strictEqual(read2().lastMessage, "Looking at `a.ts`");
+			assert.strictEqual(read2().detail, "a.ts");
+		});
+		await handlers.message_end({ message: { role: "assistant", content: [{ type: "toolCall" }] } }, ctx2);
+		await handlers.tool_execution_end({}, ctx2);
+		step("R thinking again drops the file, a reply without text keeps the last one", () => {
+			assert.strictEqual(read2().detail, "");
+			assert.strictEqual(read2().lastMessage, "Looking at `a.ts`");
+		});
+		step("R a reply is one line without heading, list and fence marks", () =>
+			assert.strictEqual(replyStart({ role: "assistant", content: "## Done\n\n- one\n- `two`\n```ts\nx - 1\n```" }), "Done one `two` x - 1"));
+		step("R a long reply is cut to 300 characters", () =>
+			assert.strictEqual(replyStart({ role: "assistant", content: "é".repeat(400) }), "é".repeat(300)));
+		step("R a user message is not a reply", () => assert.strictEqual(replyStart({ role: "user", content: "x" }), ""));
+		step("R the detail is the command, the pattern or the file name", () =>
+			assert.deepStrictEqual([{ command: "npm\n test" }, { pattern: "redirect(", path: "/tmp/src" }, { path: "/tmp/src/b.ts" }].map(toolDetail),
+				["npm test", "redirect(", "b.ts"]));
+		step("R odd arguments give no detail", () =>
+			assert.deepStrictEqual([undefined, null, {}, { command: 5 }].map(toolDetail), ["", "", "", ""]));
 
 		// Q. Rex names its pane in the environment.
 		step("Q a Rex pane is read from the environment", () =>

@@ -2,8 +2,9 @@ import Cocoa
 
 // The black bar at the top centre of the screen, around the notch or in its
 // place. Closed it shows the bot and how many sessions are working; the mouse
-// opens it on every session, and a risky command opens it by itself. It never
-// takes the keyboard: the terminal keeps it, and the same question is there.
+// opens it on the sessions, a click on one opens its card, and a risky command
+// opens it by itself. It never takes the keyboard: the terminal keeps it, and
+// the same question is there.
 final class NotchController: NSObject {
     private lazy var panel = makePanel()
     private lazy var content = NotchView()
@@ -12,9 +13,13 @@ final class NotchController: NSObject {
     private(set) var ask: NotchRules.Ask?
     private var shownAt: TimeInterval = 0
     private var target: NSRect = .zero
+    private var picked: String? // the session whose card was opened from the list
+    private var rows: [MenuPanelViewController.SessionRow] = []
+    private var waiting = 0
 
     var answered: (NotchRules.Ask, Bool) -> Void = { _, _ in }
     var focusRequested: (String) -> Void = { _ in }
+    var card: (String) -> NotchRules.Card? = { _ in nil }
     var clock: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
 
     var isOpen: Bool { isHovered || ask != nil }
@@ -27,13 +32,16 @@ final class NotchController: NSObject {
             content.hoverChanged = { [weak self] inside in self?.mouse(inside: inside) }
             content.answerClicked = { [weak self] allow in self?.clicked(allow: allow) }
             content.list.focusRequested = { [weak self] id in
-                self?.focusRequested(id)
-                self?.setHovered(false)
+                guard let self else { return }
+                if self.ask == nil { self.pick(id) } else { self.open(id) }
             }
-            layout(animated: false)
+            content.backClicked = { [weak self] in self?.pick(nil) }
+            content.openClicked = { [weak self] id in self?.open(id) }
+            render(animated: false)
             panel.orderFrontRegardless()
         } else {
             isHovered = false
+            picked = nil
             ask = nil
             panel.orderOut(nil)
         }
@@ -50,12 +58,34 @@ final class NotchController: NSObject {
         let next = NotchRules.current(shown: ask?.id, asks: asks)
         if next?.id != ask?.id { shownAt = clock() }
         ask = next
-        content.show(ask, waiting: asks.count)
-        content.show(rows)
+        waiting = asks.count
+        // A click opens the card. Under a question there is no room for one, so
+        // there it goes to the terminal, as in the panel.
+        self.rows = ask != nil ? rows : rows.map { var row = $0; row.focusHint = "Show this session"; return row }
         // An exit can be missed while the bar changes size under the mouse.
         // The top row of pixels reports a point on the edge, hence the margin.
-        if isHovered, panel.isVisible, !panel.frame.insetBy(dx: -2, dy: -2).contains(NSEvent.mouseLocation) { isHovered = false }
-        layout(animated: true)
+        if isHovered, panel.isVisible, !panel.frame.insetBy(dx: -2, dy: -2).contains(NSEvent.mouseLocation) {
+            isHovered = false
+            picked = nil
+        }
+        render(animated: true)
+    }
+
+    private func pick(_ id: String?) {
+        picked = id
+        render(animated: true)
+    }
+
+    private func open(_ id: String) {
+        focusRequested(id)
+        setHovered(false)
+    }
+
+    private func render(animated: Bool) {
+        let shown = NotchRules.shownSession(asking: ask?.session, picked: picked, sessions: rows.map(\.id))
+        content.show(rows)
+        content.show(shown.flatMap(card), ask: ask, waiting: waiting)
+        layout(animated: animated)
     }
 
     private func clicked(allow: Bool) {
@@ -75,7 +105,8 @@ final class NotchController: NSObject {
     func setHovered(_ hovered: Bool) {
         guard isOn, hovered != isHovered else { return }
         isHovered = hovered
-        layout(animated: true)
+        if !hovered { picked = nil }
+        render(animated: true)
     }
 
     // MARK: window
@@ -91,7 +122,7 @@ final class NotchController: NSObject {
         }
         // In place of a notch it only has to hold the bot, whatever the menu bar's height.
         if notch == 0 { bar = NotchRules.capsuleHeight }
-        content.setOpen(isOpen, listShown: isHovered, barHeight: bar)
+        content.setOpen(isOpen, hovered: isHovered, barHeight: bar)
         // Over a full-screen app only while there is a question to answer.
         let spaces: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         let wanted = ask == nil ? spaces : spaces.union(.fullScreenAuxiliary)
