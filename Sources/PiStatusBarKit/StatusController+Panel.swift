@@ -5,12 +5,12 @@ import Cocoa
 private let focusQueueShared = DispatchQueue(label: "io.github.sabuz796.pistatusbar.focus", qos: .userInitiated)
 
 // The panel: everything that opens, closes, feeds, and quits through the
-// popover under the menu bar bot (Now and Dashboard). Key paths live here too,
+// popover under the bot, in the menu bar or the notch bar (Now and Dashboard). Key paths live here too,
 // because the panel is not an NSMenu, so AppKit dispatches no keyboard
 // equivalents for it.
 extension StatusController {
     @objc func togglePanel() {
-        guard let button = statusItem.button else { return }
+        guard let anchor = notch.isOn ? notch.view : statusItem.button else { return }
         if let shown = panelPopover, shown.isShown {
             closePanel()
             return
@@ -25,7 +25,8 @@ extension StatusController {
         p.behavior = .transient
         p.delegate = self
         p.contentViewController = menuPanel
-        p.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        notch.setCovered(true)
+        p.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
         panelPopover = p
         startOutsideClickMonitor()
     }
@@ -116,7 +117,8 @@ extension StatusController {
             hideWhenIdle.toggle()
             on = hideWhenIdle
         case "notchBar":
-            notch.setOn(!notch.isOn)
+            closePanel() // it hangs from the bot that is about to go
+            placeBot(inNotch: !notch.isOn)
             on = notch.isOn
         case "permissionSound":
             cues.permissionEnabled.toggle()
@@ -198,6 +200,8 @@ extension StatusController {
         let now = Date().timeIntervalSince1970
         answered = answered.filter { now - $0.value < NotchRules.answerGrace }
         notch.update(rows: panelSessions(), asks: NotchRules.pending(Array(sessions.values), answered: Set(answered.keys), now: now))
+        // A question comes first: it opens where the panel hangs.
+        if notch.ask != nil, panelIsOpen { closePanel() }
     }
 
     // Allow or Deny was clicked. The extension collects the answer and closes
@@ -339,5 +343,6 @@ extension StatusController: NSPopoverDelegate {
     func popoverDidClose(_ notification: Notification) {
         stopOutsideClickMonitor()
         menuPanel.didClose()
+        notch.setCovered(false)
     }
 }

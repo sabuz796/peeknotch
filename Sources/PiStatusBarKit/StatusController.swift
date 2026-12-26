@@ -85,6 +85,16 @@ final class StatusController: NSObject {
     }()
 
 
+    // One bot at a time: in the notch bar or in the menu bar, never in neither.
+    func placeBot(inNotch: Bool) {
+        notch.setOn(inNotch)
+        // Hiding the item makes older macOS forget the place the user gave it.
+        let place = "NSStatusItem Preferred Position PiStatusBar"
+        let saved = UserDefaults.standard.object(forKey: place)
+        statusItem.isVisible = !inNotch
+        if let saved { UserDefaults.standard.set(saved, forKey: place) }
+    }
+
     var activeBase = ""
     var startedAt: Double = 0
     var lastTitleText: String? = nil
@@ -143,7 +153,12 @@ final class StatusController: NSObject {
         notch.answered = { [weak self] ask, allow in self?.answer(ask, allow: allow) }
         notch.card = { [weak self] id in self?.notchCard(id: id) }
         notch.focusRequested = { [weak self] id in self?.focusSession(id: id) }
-        if d.object(forKey: "notchBar") == nil || d.bool(forKey: "notchBar") { notch.setOn(true) }
+        notch.dashboardRequested = { [weak self] in self?.showDashboard() }
+        notch.settingsRequested = { [weak self] in
+            guard let self else { return }
+            if self.notch.isCovered { self.closePanel() } else { self.notch.show(self.menuPanel.settingsMenu()) }
+        }
+        placeBot(inNotch: d.object(forKey: "notchBar") == nil || d.bool(forKey: "notchBar"))
         render(label: "", bot: .idle, startedAt: 0)
         let t = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(t, forMode: .common)

@@ -383,6 +383,11 @@ final class MenuPanelViewController: NSViewController {
 
     // A real NSMenu: checkmarks, separators and ⌘Q come from the system.
     @objc private func showMenu(_ sender: NSButton) {
+        let below = sender.isFlipped ? sender.bounds.maxY + 4 : -4
+        settingsMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: below), in: sender)
+    }
+
+    func settingsMenu() -> NSMenu {
         let s = settings()
         let menu = NSMenu()
         menu.autoenablesItems = false
@@ -413,11 +418,16 @@ final class MenuPanelViewController: NSViewController {
             i.view = holder
             menu.addItem(i)
         }
+        header("Show Bot In")
+        item("Notch", #selector(moveBot(_:)), on: s.notch)
+        item("Menu Bar", #selector(moveBot(_:)), on: !s.notch)
+        menu.addItem(.separator())
+        // Its text settings only apply while the bot is there.
         header("Menu Bar")
-        item("Show Activity Text", #selector(toggleItem(_:)), on: s.showText, tag: "showLabel")
-        item("Show Timer", #selector(toggleItem(_:)), on: s.showTimer, tag: "showTimer")
+        item("Show Activity Text", #selector(toggleItem(_:)), on: s.showText, tag: "showLabel", enabled: !s.notch)
+        item("Show Timer", #selector(toggleItem(_:)), on: s.showTimer, tag: "showTimer", enabled: !s.notch)
+        menu.addItem(.separator())
         item("Hide When Idle", #selector(toggleItem(_:)), on: s.hideWhenIdle, tag: "hideWhenIdle")
-        item("Show Notch Bar", #selector(toggleItem(_:)), on: s.notch, tag: "notchBar")
         // The Touch Bar has its own text and timer settings; they only apply while it is on.
         if let tb = s.touchBar {
             menu.addItem(.separator())
@@ -435,10 +445,13 @@ final class MenuPanelViewController: NSViewController {
         item("About Pi Status Bar", #selector(aboutItem(_:)))
         menu.addItem(.separator())
         item("Quit Pi Status Bar", #selector(quitItem(_:)), key: "q")
-        let below = sender.isFlipped ? sender.bounds.maxY + 4 : -4
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: below), in: sender)
+        return menu
     }
 
+    // Two choices behind one setting: the checked one is where the bot already is.
+    @objc private func moveBot(_ sender: NSMenuItem) {
+        if sender.state == .off { toggled("notchBar") }
+    }
     @objc private func toggleItem(_ sender: NSMenuItem) {
         guard let key = sender.representedObject as? String else { return }
         toggled(key)

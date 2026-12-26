@@ -10,6 +10,10 @@ final class NotchView: NSView {
     let count = panelLabel("", font: .monospacedDigitSystemFont(ofSize: 13, weight: .semibold))
     let list = SessionListView()
     let back = NotchButton("‹ All", fill: .clear, text: .secondaryLabelColor, font: .systemFont(ofSize: 12), height: 24)
+    let dashboard = NotchButton("Dashboard", fill: NSColor(white: 1, alpha: 0.18), text: .white,
+                                font: .systemFont(ofSize: 11.5, weight: .semibold), height: 20,
+                                icon: NotchView.bars, hover: NSColor(white: 1, alpha: 0.3))
+    let settings = NotchButton("", fill: .clear, text: .white, height: 22, hover: NSColor(white: 1, alpha: 0.2)) // behind the bot
     let header = NSView() // whose card or question this is
     let session = NSStackView() // what Pi said and is doing, and the way there
     let open = NotchButton("", fill: .white, text: .black)
@@ -21,10 +25,25 @@ final class NotchView: NSView {
     let deny = NotchButton("Deny", fill: NSColor(white: 0.2, alpha: 1), text: .white)
     let allow = NotchButton("Allow", fill: .white, text: .black)
 
+    // Three rising bars. The system's chart symbol is wider, and too wide
+    // beside a real notch. The empty right edge is the gap to the text.
+    private static let bars: NSImage = {
+        let image = NSImage(size: NSSize(width: 14, height: 11), flipped: false) { _ in
+            for (x, height) in [(0, 5), (4, 8), (8, 11)] as [(CGFloat, CGFloat)] {
+                NSBezierPath(roundedRect: NSRect(x: x, y: 0, width: 3, height: height), xRadius: 0.8, yRadius: 0.8).fill()
+            }
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }()
+
     var hoverChanged: (Bool) -> Void = { _ in }
     var answerClicked: (Bool) -> Void = { _ in }
     var backClicked: () -> Void = {}
     var openClicked: (String) -> Void = { _ in }
+    var dashboardClicked: () -> Void = {}
+    var settingsClicked: () -> Void = {}
 
     private var card: NotchRules.Card?
     private var asking = false
@@ -49,10 +68,12 @@ final class NotchView: NSView {
         layer?.cornerCurve = .continuous
         layer?.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner] // the bottom two
 
-        let strip = NSView()
+        // The bot slides left as the bar opens, away from a quick click, so the
+        // whole strip counts as the bot.
+        let strip = NotchStrip(except: [back, dashboard]) { [weak self] in self?.settingsClicked() }
         strip.translatesAutoresizingMaskIntoConstraints = false
         mark.translatesAutoresizingMaskIntoConstraints = false
-        [mark, back, count].forEach(strip.addSubview)
+        [settings, mark, back, dashboard, count].forEach(strip.addSubview)
         body.orientation = .vertical
         body.alignment = .centerX
         body.spacing = 6
@@ -73,11 +94,16 @@ final class NotchView: NSView {
             mark.heightAnchor.constraint(equalToConstant: BotShape.canvas),
             mark.leadingAnchor.constraint(equalTo: strip.leadingAnchor, constant: 9),
             mark.centerYAnchor.constraint(equalTo: strip.centerYAnchor),
+            settings.centerXAnchor.constraint(equalTo: mark.centerXAnchor),
+            settings.centerYAnchor.constraint(equalTo: strip.centerYAnchor),
+            settings.widthAnchor.constraint(equalToConstant: 30),
             // Up here because the list can be shorter than a card: lower down, the
             // click would leave the mouse outside the bar, and close it. Short,
             // to fit beside a real notch.
-            back.leadingAnchor.constraint(equalTo: mark.trailingAnchor, constant: 1),
+            back.leadingAnchor.constraint(equalTo: settings.trailingAnchor),
             back.centerYAnchor.constraint(equalTo: strip.centerYAnchor),
+            dashboard.trailingAnchor.constraint(equalTo: strip.trailingAnchor, constant: -8),
+            dashboard.centerYAnchor.constraint(equalTo: strip.centerYAnchor),
             count.trailingAnchor.constraint(equalTo: strip.trailingAnchor, constant: -12),
             count.centerYAnchor.constraint(equalTo: strip.centerYAnchor),
             body.topAnchor.constraint(equalTo: strip.bottomAnchor),
@@ -96,6 +122,8 @@ final class NotchView: NSView {
     override func mouseEntered(with event: NSEvent) { hoverChanged(true) }
     override func mouseExited(with event: NSEvent) { hoverChanged(false) }
 
+    var barHeight: CGFloat { stripHeight.constant }
+
     var openHeight: CGFloat {
         body.layoutSubtreeIfNeeded()
         return body.fittingSize.height
@@ -110,6 +138,9 @@ final class NotchView: NSView {
         question.isHidden = !asking
         session.isHidden = asking || card == nil || !hovered
         back.isHidden = session.isHidden || !many
+        dashboard.isHidden = !hovered || asking // a question comes first
+        count.isHidden = !dashboard.isHidden // it takes the count's place; the sessions below say the same
+        [settings, dashboard].forEach { $0.findMouse() }
         // Beside a question the list is there for the other sessions.
         list.isHidden = !hovered || !(asking ? many : card == nil && !none)
         empty.isHidden = !hovered || asking || card != nil || !none
@@ -218,7 +249,10 @@ final class NotchView: NSView {
             open.topAnchor.constraint(equalTo: foot.topAnchor),
         ])
         back.setAccessibilityLabel("All sessions")
-        for (button, action) in [(open, #selector(openTerminal)), (back, #selector(goBack))] {
+        settings.setAccessibilityLabel("Settings")
+        settings.toolTip = "Settings"
+        for (button, action) in [(open, #selector(openTerminal)), (back, #selector(goBack)),
+                                 (dashboard, #selector(showDashboard)), (settings, #selector(showSettings))] {
             button.target = self
             button.action = action
         }
@@ -226,6 +260,8 @@ final class NotchView: NSView {
 
     @objc private func openTerminal() { if let card { openClicked(card.id) } }
     @objc private func goBack() { backClicked() }
+    @objc private func showDashboard() { dashboardClicked() }
+    @objc private func showSettings() { settingsClicked() }
 
     // MARK: the question
 
@@ -283,10 +319,34 @@ final class NotchView: NSView {
     @objc private func answer(_ sender: NSButton) { answerClicked(sender === allow) }
 }
 
+// The top strip: one click target around its real buttons. It acts on the press,
+// as menus do.
+private final class NotchStrip: NSView {
+    private let others: [NSView]
+    private let clicked: () -> Void
+
+    init(except others: [NSView], clicked: @escaping () -> Void) {
+        self.others = others
+        self.clicked = clicked
+        super.init(frame: .zero)
+    }
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        super.hitTest(point).map { hit in others.contains(hit) ? hit : self }
+    }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) { clicked() }
+}
+
 // A flat filled button. The bar is never key, so it takes the first click.
 final class NotchButton: NSButton {
     private var attributes: [NSAttributedString.Key: Any] = [:]
     private var height: CGFloat = 32
+    private var fill = NSColor.clear
+    private var hover: NSColor?
+    private var hasMouse = false { didSet { paint() } }
+    var isLit = false { didSet { paint() } } // its menu is open
 
     var label: String {
         get { title }
@@ -294,20 +354,42 @@ final class NotchButton: NSButton {
     }
 
     convenience init(_ title: String, fill: NSColor, text: NSColor,
-                     font: NSFont = .systemFont(ofSize: 13, weight: .semibold), height: CGFloat = 32) {
+                     font: NSFont = .systemFont(ofSize: 13, weight: .semibold), height: CGFloat = 32,
+                     icon: NSImage? = nil, hover: NSColor? = nil) {
         self.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         isBordered = false
         wantsLayer = true
-        layer?.backgroundColor = fill.cgColor
-        layer?.cornerRadius = 9
+        layer?.cornerRadius = min(9, height / 2)
+        self.fill = fill
+        self.hover = hover
+        paint()
+        if let icon {
+            image = icon
+            imagePosition = .imageLeading
+            imageHugsTitle = true
+            contentTintColor = text
+        }
+        if hover != nil {
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                           owner: self, userInfo: nil))
+        }
         attributes = [.foregroundColor: text, .font: font]
         self.height = height
         label = title
         heightAnchor.constraint(equalToConstant: height).isActive = true
     }
     override var intrinsicContentSize: NSSize {
-        NSSize(width: attributedTitle.size().width.rounded(.up) + height, height: NSView.noIntrinsicMetric)
+        NSSize(width: attributedTitle.size().width.rounded(.up) + (image.map { $0.size.width + 1 } ?? 0) + height,
+               height: NSView.noIntrinsicMetric)
+    }
+    private func paint() { layer?.backgroundColor = ((hasMouse || isLit ? hover : nil) ?? fill).cgColor }
+    override func mouseEntered(with event: NSEvent) { hasMouse = true }
+    override func mouseExited(with event: NSEvent) { hasMouse = false }
+    // The bar moves its buttons under a still mouse, which sends no exit.
+    func findMouse() {
+        hasMouse = window.map { !isHiddenOrHasHiddenAncestor
+            && $0.convertToScreen(convert(bounds, to: nil)).contains(NSEvent.mouseLocation) } ?? false
     }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

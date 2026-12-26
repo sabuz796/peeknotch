@@ -10,6 +10,8 @@ final class NotchController: NSObject {
     private lazy var content = NotchView()
     private(set) var isOn = false
     private(set) var isHovered = false
+    private(set) var isCovered = false // the panel hangs from the closed bar
+    private var menu: NSMenu? // open under the bot; the bar stays open behind it
     private(set) var ask: NotchRules.Ask?
     private var shownAt: TimeInterval = 0
     private var target: NSRect = .zero
@@ -19,6 +21,9 @@ final class NotchController: NSObject {
 
     var answered: (NotchRules.Ask, Bool) -> Void = { _, _ in }
     var focusRequested: (String) -> Void = { _ in }
+    var dashboardRequested: () -> Void = {}
+    var settingsRequested: () -> Void = {}
+    var popUp: (NSMenu, NSPoint) -> Void = { $0.popUp(positioning: nil, at: $1, in: nil) }
     var card: (String) -> NotchRules.Card? = { _ in nil }
     var clock: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
 
@@ -37,6 +42,8 @@ final class NotchController: NSObject {
             }
             content.backClicked = { [weak self] in self?.pick(nil) }
             content.openClicked = { [weak self] id in self?.open(id) }
+            content.dashboardClicked = { [weak self] in self?.dashboardRequested() }
+            content.settingsClicked = { [weak self] in self?.settingsRequested() }
             render(animated: false)
             panel.orderFrontRegardless()
         } else {
@@ -56,7 +63,10 @@ final class NotchController: NSObject {
     func update(rows: [MenuPanelViewController.SessionRow], asks: [NotchRules.Ask]) {
         guard isOn else { return }
         let next = NotchRules.current(shown: ask?.id, asks: asks)
-        if next?.id != ask?.id { shownAt = clock() }
+        if next?.id != ask?.id {
+            shownAt = clock()
+            if next != nil { menu?.cancelTracking() } // it would hide part of the question
+        }
         ask = next
         waiting = asks.count
         // A click opens the card. Under a question there is no room for one, so
@@ -64,7 +74,7 @@ final class NotchController: NSObject {
         self.rows = ask != nil ? rows : rows.map { var row = $0; row.focusHint = "Show this session"; return row }
         // An exit can be missed while the bar changes size under the mouse.
         // The top row of pixels reports a point on the edge, hence the margin.
-        if isHovered, panel.isVisible, !panel.frame.insetBy(dx: -2, dy: -2).contains(NSEvent.mouseLocation) {
+        if isHovered, menu == nil, panel.isVisible, !panel.frame.insetBy(dx: -2, dy: -2).contains(NSEvent.mouseLocation) {
             isHovered = false
             picked = nil
         }
@@ -100,13 +110,40 @@ final class NotchController: NSObject {
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(leave), object: nil)
         if inside { setHovered(true) } else { perform(#selector(leave), with: nil, afterDelay: 0.25) }
     }
-    @objc private func leave() { setHovered(false) }
+    @objc private func leave() { if menu == nil { setHovered(false) } }
 
     func setHovered(_ hovered: Bool) {
-        guard isOn, hovered != isHovered else { return }
+        guard isOn, hovered != isHovered, !(hovered && isCovered) else { return }
         isHovered = hovered
         if !hovered { picked = nil }
         render(animated: true)
+    }
+
+    // The bar closes at once, so the panel hangs from its final place, and stays
+    // closed until the panel goes; then the mouse may already be on it.
+    func setCovered(_ covered: Bool) {
+        isCovered = covered
+        guard isOn else { return }
+        if covered {
+            isHovered = false
+            picked = nil
+            render(animated: false)
+        } else if panel.frame.contains(NSEvent.mouseLocation) {
+            setHovered(true)
+        }
+    }
+
+    // Under the bot's place in the open bar, which a quick click gets ahead of.
+    // Returns when the menu closes.
+    func show(_ menu: NSMenu) {
+        guard isOn, self.menu == nil else { return }
+        setHovered(true)
+        self.menu = menu
+        content.settings.isLit = true
+        popUp(menu, NSPoint(x: target.minX + 5, y: target.maxY - content.barHeight - 4))
+        content.settings.isLit = false
+        self.menu = nil
+        if !panel.frame.contains(NSEvent.mouseLocation) { setHovered(false) }
     }
 
     // MARK: window
@@ -140,6 +177,11 @@ final class NotchController: NSObject {
                 panel.animator().setFrame(frame, display: true)
             }
         } else {
+            // Replaces a resize still under way, which would win over setFrame.
+            NSAnimationContext.runAnimationGroup { c in
+                c.duration = 0
+                panel.animator().setFrame(frame, display: true)
+            }
             panel.setFrame(frame, display: true)
         }
     }

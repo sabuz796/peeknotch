@@ -170,4 +170,29 @@ final class MenuPanelTests: XCTestCase {
         try XCTUnwrap(vc.sessionViews["a"]?.row.activate)()
         XCTAssertEqual(requested, ["a"])
     }
+
+    // MARK: settings
+
+    func testTheBotIsInOnePlaceAndPickingItAgainChangesNothing() throws {
+        let panel = MenuPanelViewController(store: DashboardStore(cachePath: base + "/cache.json", sessionRoot: base + "/sessions"))
+        var settings = MenuPanelViewController.Settings.off, log: [String] = []
+        settings.notch = true
+        panel.settings = { settings }
+        panel.toggled = { log.append($0) }
+        func states() -> [String] {
+            panel.settingsMenu().items.prefix(8).filter { $0.view == nil && !$0.isSeparatorItem }
+                .map { "\($0.title) \($0.state == .on) \($0.isEnabled)" }
+        }
+        func pick(_ title: String) throws {
+            let menu = panel.settingsMenu()
+            menu.performActionForItem(at: try XCTUnwrap(menu.items.firstIndex { $0.title == title }))
+        }
+        XCTAssertEqual(states(), ["Notch true true", "Menu Bar false true", "Show Activity Text false false", "Show Timer false false"])
+        try pick("Notch")
+        XCTAssertEqual(log, [])
+        try pick("Menu Bar")
+        XCTAssertEqual(log, ["notchBar"])
+        settings.notch = false
+        XCTAssertEqual(states(), ["Notch false true", "Menu Bar true true", "Show Activity Text false true", "Show Timer false true"])
+    }
 }

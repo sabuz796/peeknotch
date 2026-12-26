@@ -199,10 +199,17 @@ export function toolDetail(args: unknown): string {
 	return oneLine(String([a.command, a.pattern].find((v) => typeof v === "string") ?? file), 120);
 }
 
+// ~/a or /a/b/c and longer, spaces escaped as terminals drop them. /api/users
+// is short and may be a web route, so it stays.
+const LONG_PATH = /(?<=^|[\s"'`(])(?:~|\/(?:\\.|[^\s\\\/"'`)])+\/(?:\\.|[^\s\\\/"'`)])+)(?:\/(?:\\.|[^\s\\\/"'`)])+)*\/((?:\\.|[^\s\\\/"'`)])+)\/?/g;
+
 // The start of a user message on one line, "" for anything else. Pi expands a
-// skill command into the whole skill, so that is put back as it was typed.
+// skill command into the whole skill, so that is put back as it was typed. A
+// path is only its last part, or a dropped file would fill the whole name.
 export function promptStart(message: unknown): string {
-	return oneLine(textOf(message, "user").replace(/^<skill name="([^"]+)"[\s\S]*?<\/skill>/, "/skill:$1"), 80);
+	const typed = textOf(message, "user").replace(/^<skill name="([^"]+)"[\s\S]*?<\/skill>/, "/skill:$1");
+	const short = typed.replace(LONG_PATH, (_path, last: string) => last.replace(/\\(.)/g, "$1"));
+	return oneLine(short, 80);
 }
 
 function statePath(id: string): string {

@@ -81,7 +81,7 @@ test("pi-statusbar extension state machine", async (t) => {
 	const stateFile = path.join(statusDir, "state.d", "sess-1.json");
 	const readState = () => JSON.parse(fs.readFileSync(stateFile, "utf8"));
 	const stateDirPath = path.join(statusDir, "state.d");
-	const TOTAL = 52;
+	const TOTAL = 54;
 	const done = [];
 
 	function step(name, fn) {
@@ -315,6 +315,19 @@ test("pi-statusbar extension state machine", async (t) => {
 				content: '<skill name="rex" location="/x">\nlong body\n</skill>\n\nopen a tab' }), "/skill:rex open a tab"));
 		step("P a long prompt is cut to 80 characters", () =>
 			assert.strictEqual(promptStart({ role: "user", content: "🙂".repeat(100) }), "🙂".repeat(80)));
+
+		step("P a long path in a prompt is only its last part", () =>
+			assert.deepStrictEqual([
+				"explain /Volumes/disk/Downloads/Screen\\ Shot\\ 1.png please", "read '/a/b/c.txt' and ~/notes.md", "clean /tmp/x/build/",
+				"fix /api/users", "see https://example.test/a/b/c", "/skill:rex and/or src/a/b.ts"].map((content) => promptStart({ role: "user", content })),
+			["explain Screen Shot 1.png please", "read 'c.txt' and notes.md", "clean build",
+				"fix /api/users", "see https://example.test/a/b/c", "/skill:rex and/or src/a/b.ts"]));
+		step("P a huge odd path does not hold Pi up", () => {
+			const t = performance.now();
+			promptStart({ role: "user", content: "/a".repeat(50000) + "/\\" });
+			promptStart({ role: "user", content: " /a".repeat(50000) });
+			assert.ok(performance.now() - t < 500);
+		});
 
 		// R. Pi's latest reply and what the running tool works on.
 		step("R a resumed session has Pi's last reply from the start", () =>

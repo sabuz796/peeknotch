@@ -66,6 +66,8 @@ final class NotchTests: XCTestCase {
                        CGRect(x: 520, y: 776, width: 400, height: 124))
         XCTAssertEqual(NotchRules.frame(screen: screen, barHeight: 32, notchWidth: 200, hasCount: false, openHeight: nil),
                        CGRect(x: 580, y: 868, width: 280, height: 32), "40 pt on each side of a real notch")
+        XCTAssertEqual(NotchRules.frame(screen: screen, barHeight: 32, notchWidth: 220, hasCount: false, openHeight: 100),
+                       CGRect(x: 503, y: 768, width: 434, height: 132), "open: 107 pt on each side")
     }
 
     // MARK: the answer file
@@ -204,6 +206,94 @@ final class NotchTests: XCTestCase {
         XCTAssertFalse(bar.isOpen)
         bar.setHovered(true)
         XCTAssertFalse(v.list.isHidden, "the next visit starts at the list")
+    }
+
+    func testTheDashboardButtonShowsOnHoverButNotBesideAQuestion() {
+        let (bar, _, _) = makeBar()
+        var asked = 0
+        bar.dashboardRequested = { asked += 1 }
+        bar.update(rows: [row("s", .idle)], asks: [])
+        XCTAssertTrue(bar.view.dashboard.isHidden, "closed")
+        XCTAssertFalse(bar.view.count.isHidden)
+        bar.setHovered(true)
+        XCTAssertFalse(bar.view.dashboard.isHidden)
+        XCTAssertTrue(bar.view.count.isHidden, "the button takes its place")
+        XCTAssertNotNil(bar.view.dashboard.image)
+        XCTAssertLessThanOrEqual(bar.view.dashboard.intrinsicContentSize.width + 8, 107, "it fits beside a real notch")
+        bar.view.dashboard.performClick(nil)
+        XCTAssertEqual(asked, 1)
+        bar.update(rows: [row("s", .waiting)], asks: [.init(id: "a", session: "s", command: "rm -rf x")])
+        XCTAssertTrue(bar.view.dashboard.isHidden)
+        XCTAssertFalse(bar.view.count.isHidden, "the red ! is back")
+    }
+
+    private final class SpyMenu: NSMenu {
+        var cancelled = 0
+        override func cancelTracking() { cancelled += 1 }
+    }
+
+    func testTheBarStaysOpenBehindTheSettingsMenuAndAQuestionClosesIt() {
+        let (bar, _, _) = makeBar()
+        let menu = SpyMenu(), one = [row("s", .idle)]
+        var shown = 0
+        bar.settingsRequested = { bar.show(menu) }
+        bar.popUp = { _, _ in
+            shown += 1
+            XCTAssertTrue(bar.view.settings.isLit)
+            for _ in 1...2 { bar.update(rows: one, asks: []) } // the mouse is on the menu, not the bar
+            XCTAssertTrue(bar.isHovered)
+            XCTAssertEqual(menu.cancelled, 0)
+            for _ in 1...2 { bar.update(rows: one, asks: [.init(id: "a", session: "s", command: "rm -rf x")]) }
+            XCTAssertEqual(menu.cancelled, 1)
+        }
+        bar.update(rows: one, asks: [])
+        bar.view.settings.performClick(nil)
+        XCTAssertEqual(shown, 1)
+        XCTAssertFalse(bar.view.settings.isLit)
+    }
+
+    func testTheWholeStripIsTheBotExceptItsButtons() throws {
+        let (bar, _, _) = makeBar()
+        bar.update(rows: [row("s", .idle)], asks: [])
+        bar.setHovered(true)
+        let v = bar.view
+        v.setFrameSize(NSSize(width: 400, height: 200))
+        v.layoutSubtreeIfNeeded()
+        let strip = try XCTUnwrap(v.settings.superview)
+        XCTAssertTrue(v.hitTest(NSPoint(x: 20, y: 188)) === strip, "the bot")
+        XCTAssertTrue(v.hitTest(NSPoint(x: 200, y: 188)) === strip, "where the closed bot was")
+        XCTAssertTrue(v.hitTest(NSPoint(x: 350, y: 188)) === v.dashboard)
+        XCTAssertFalse(v.hitTest(NSPoint(x: 200, y: 100)) === strip)
+    }
+
+    func testTheBarStaysClosedUnderThePanelButAQuestionOpensIt() {
+        let (bar, _, _) = makeBar()
+        bar.update(rows: [row("s", .idle)], asks: [])
+        bar.setHovered(true)
+        bar.setCovered(true)
+        XCTAssertFalse(bar.isOpen)
+        bar.setHovered(true)
+        bar.update(rows: [row("s", .idle)], asks: [])
+        XCTAssertFalse(bar.isOpen, "the mouse passes over the bar while the panel is up")
+        bar.update(rows: [row("s", .waiting)], asks: [.init(id: "a", session: "s", command: "rm -rf x")])
+        XCTAssertTrue(bar.isOpen)
+        bar.update(rows: [row("s", .idle)], asks: [])
+        bar.setCovered(false)
+        bar.setHovered(true)
+        XCTAssertTrue(bar.isOpen)
+    }
+
+    // A click on Dashboard while the bar was still growing left it at full size.
+    func testThePanelStopsTheBarWhileItGrows() throws {
+        let (bar, _, _) = makeBar()
+        bar.update(rows: [row("s", .idle)], asks: [])
+        let window = try XCTUnwrap(bar.view.window), closed = window.frame
+        bar.setHovered(true)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        bar.setCovered(true)
+        XCTAssertEqual(window.frame, closed)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        XCTAssertEqual(window.frame, closed)
     }
 
     func testUnderAQuestionARowGoesToTheTerminal() throws {

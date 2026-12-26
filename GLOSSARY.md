@@ -17,7 +17,7 @@ The one session the menu bar item shows when several are live, picked by the rea
 _Avoid_: top session, current session, priority session
 
 **Bot**:
-The animated mark that stands for the lead session: in the menu bar, on the Touch Bar, and on the notch bar. Drawn from a bot state, never from the session state directly.
+The animated mark that stands for the lead session: in the menu bar or on the notch bar, one at a time, and on the Touch Bar. Drawn from a bot state, never from the session state directly.
 _Avoid_: icon, π, mascot
 
 **Bot state**:

@@ -19,8 +19,8 @@ finished. No window to open. No dock icon. Nothing to keep in the foreground.
 
 | Where | What it shows |
 |---|---|
-| The menu bar | A small bot (a ball with two eyes) that is busy while Pi thinks or runs a tool, hops while Pi waits for your approval, and cheers when a turn ends, plus the current step and a timer (`Editing  1m 1s`) |
-| The panel, **Now** (click the bot) | Your live sessions, each with a small orb whose motion shows what it is doing, the ones waiting for you first, and today's tokens and cost |
+| The bot, in the notch bar or the menu bar (your choice) | A small bot (a ball with two eyes) that is busy while Pi thinks or runs a tool, hops while Pi waits for your approval, and cheers when a turn ends. In the menu bar it also shows the current step and a timer (`Editing  1m 1s`) |
+| The panel, **Now** (click the bot in the menu bar, or **Dashboard** in the open notch bar) | Your live sessions, each with a small orb whose motion shows what it is doing, the ones waiting for you first, and today's tokens and cost |
 | The panel, **Dashboard** | Tokens for a time range, cost, sessions, active days, tokens per day, and a ranking of models, projects, languages or tools |
 | The notch bar (top centre, with or without a real notch) | The bot and how many sessions are working. Hover to see your sessions, and what Pi said last in each; it opens by itself with **Allow** and **Deny** when Pi wants to run a risky command |
 | The Touch Bar (MacBook Pro with a Touch Bar) | The same bot in the Control Strip. Tap it to open a bar with the current session's status; tap that to jump to the session |
@@ -106,11 +106,12 @@ rm -rf ~/.pi/statusbar                             # saved state
 
 ## Using it
 
-**The menu bar item.** A small bot: a ball with two eyes cut out of it. It is drawn in the menu bar's
-own text colour, so it is black on a light bar and white on a dark one.
+**The bot.** A ball with two eyes cut out of it. It sits in one place at a time: the notch bar, or the
+menu bar. Pick it in the settings menu, under **Show Bot In**. In the menu bar it is drawn in the bar's own
+text colour, so it is black on a light bar and white on a dark one.
 
 - **Working** (Pi is thinking or running a tool): the head is busy. It rocks, looks around, and now
-  and then spins or flips. The text next to it says what is happening (`Editing`, `Running command`,
+  and then spins or flips. In the menu bar, the text next to it says what is happening (`Editing`, `Running command`,
   …) with a timer of how long the turn has been going. While Pi thinks, it shows a thinking word
   instead (see [Thinking words](#-thinking-words)).
 - **Waiting** (Pi needs your approval): it looks up at you and hops, with a red **!** badge on
@@ -121,17 +122,19 @@ own text colour, so it is black on a light bar and white on a dark one.
 
 With Reduce Motion on, it holds one still pose per state and only blinks.
 
-**The panel.** Click the bot to open it. It has two views, **Now** and **Dashboard**. Now lists your live
-sessions, each with its own small copy of the menu bar bot (badge included) showing that session's state, its
-current step and how long the turn has run. Sessions waiting for you sort to the top. The last line
+**The panel.** Click the bot in the menu bar, or move the mouse over the notch bar and click
+**Dashboard**. It has two views, **Now** and **Dashboard**. Now lists your live sessions, each with its own
+small orb (badge included) whose motion shows what that session is doing, its current step and how long the turn has run. Sessions waiting for you sort to the top. The last line
 shows today's tokens and cost.
 
-The **⋯** button opens a menu with the settings and app actions:
+The **⋯** button opens a menu with the settings and app actions. A click on the bot in the notch bar opens the same menu:
 
+- **Show Bot In: Notch** (the default) or **Menu Bar**. The Allow and Deny buttons and the session card
+  are only in the notch bar; with the bot in the menu bar you answer in the terminal.
 - **Menu Bar: Show Activity Text** and **Show Timer**: turn the label and the timer next to the bot
-  on or off. **Hide When Idle** (on by default) takes the bot out of the menu bar after 5 minutes
-  with nothing happening; turn it off to keep the bot there while any Pi session is open.
-  **Show Notch Bar** (on by default) shows or hides the bar at the top centre of the screen.
+  on or off, while it is in the menu bar.
+- **Hide When Idle** (on by default) takes the bot away after 5 minutes with nothing happening; turn it
+  off to keep the bot there while any Pi session is open.
 - **Touch Bar** (only on a Mac with a Touch Bar): **Show in Touch Bar** puts the bot in the Control
   Strip or takes it away (on by default). **Show Activity Text** and **Show Timer** choose what the
   open bar shows next to the bot, separately from the menu bar.
@@ -150,7 +153,7 @@ outside to dismiss it. Once you have clicked inside it, ⌘D opens the Dashboard
 the same shape in its place on a Mac that does not. It shows the bot and the number of working sessions.
 Move the mouse over it to see every session, and click one for its card: the start of Pi's latest reply,
 what it is doing now, and a button named after its terminal, such as **Open Ghostty**, that takes you
-there. With one session the card opens right away. On a Mac without a notch it covers the middle of the menu bar, which can hide menus of an app that has many.
+there. With one session the card opens right away. Click the bot for the settings, or **Dashboard** for the panel. On a Mac without a notch it covers the middle of the menu bar, which can hide menus of an app that has many.
 
 **Risky commands.** Pi asks before it runs a recursive `rm`, `sudo`, or `chmod`/`chown` with `777`. The
 question appears in the terminal and in the notch bar at once, with the full command. Answer in either
@@ -226,7 +229,7 @@ the moment Pi starts a run or asks you something. It will not start a second cop
 
 | Symptom | What to check |
 |---|---|
-| No bot in the menu bar | Is Pi running? The icon only appears while a session is live, and with **Hide When Idle** on it steps aside after 5 minutes with nothing happening. It comes back on the next run or prompt; if not, the app quit on purpose after the last session ended. If you use a menu bar manager (Dimble, Ice, Bartender), check its hidden section, then hold ⌘ and drag the bot where you want it. |
+| No bot in the menu bar | It is in the notch bar, at the top centre of the screen, unless you chose **Show Bot In: Menu Bar**. No bot there either? Is Pi running? The bot only appears while a session is live, and with **Hide When Idle** on it steps aside after 5 minutes with nothing happening. It comes back on the next run or prompt; if not, the app quit on purpose after the last session ended. If you use a menu bar manager (Dimble, Ice, Bartender), check its hidden section, then hold ⌘ and drag the bot where you want it. |
 | The bot does not react | The extension may not be installed. Check that `~/.pi/agent/extensions/pi-statusbar.ts` exists, then start a new Pi session. |
 | The icon is missing after an app update | The app copies the extension again on every version change. Launch the app once and start a new Pi session. |
 | No sound | Check the two sound settings in the panel's ⋯ menu. A session seen for the very first time never makes a sound, so opening the app does not replay what is happening now. |
