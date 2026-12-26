@@ -171,21 +171,29 @@ enum SessionRules {
     // that turn a state idle live with the reading, which owns that meaning.
     static let idleReapAfter: TimeInterval = 900 // 15 minutes for files without a pid
 
-    // How long every session must sit idle before the app quits to get out of
-    // the way. The extension relaunches it on the next run or prompt.
+    // How long every session must sit idle before the bot gets out of the way.
     static let idleQuitAfter: TimeInterval = 300 // 5 minutes
 
     // Has Pi been open but doing nothing for idleQuitAfter? Nothing working or
     // waiting, and no file written since then. No files at all is not this
     // rule's call: the no-Pi rule in checkLifecycle handles it. `since` is
-    // when the app launched: opening it by hand must give a full wait, not
-    // quit at once over idle time that passed before it was running.
+    // when the user last asked for the bot: opening the app by hand must give a
+    // full wait, not hide at once over idle time that passed before.
     static func idleLongEnough(_ sessions: [Session], now: Double, since: Double = 0) -> Bool {
         guard let newest = sessions.map(\.ts).max() else { return false }
         for s in sessions where SessionReading.priority(of: SessionReading.effectiveState(state: s.state, ts: s.ts, now: now)) > 0 {
             return false
         }
         return now - max(newest, since) >= idleQuitAfter
+    }
+
+    // In the notch bar an idle bot only hides, so the mouse can still find it.
+    // The menu bar has nothing to find: there the app quits, and the extension
+    // relaunches it on the next run or prompt.
+    enum Presence { case show, hide, quit }
+    static func presence(piOpen: Bool, idle: Bool, inNotch: Bool) -> Presence {
+        if !piOpen { return .quit }
+        return !idle ? .show : inNotch ? .hide : .quit
     }
 
     // Kernel start times and the extension's whole-second timestamp can differ

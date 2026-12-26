@@ -93,13 +93,15 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
     private let big = CAShapeLayer()
     private let label = NSTextField(labelWithString: "")
     private lazy var mainView = makeMainView()
-    private(set) var isOn = false
+    private(set) var isOn = false // the setting
+    private var isShown = false
+    var isAway = false { didSet { apply() } } // hidden along with the notch bar
 
     // A tap on the open bar: jump to the session it shows.
     var tapped: () -> Void = {}
 
     // The layers the menu bar bot also draws into, only while shown.
-    var mirrors: [CAShapeLayer] { isOn ? [small, big] : [] }
+    var mirrors: [CAShapeLayer] { isShown ? [small, big] : [] }
 
     override init() {
         tray = NSCustomTouchBarItem(identifier: trayId)
@@ -124,10 +126,14 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
     // Stays off when the private calls are missing, so the setting shows no
     // checkmark and the bot keeps no Touch Bar mirrors (and no timer for them).
     func setOn(_ on: Bool) {
-        let on = on && PrivateTouchBar.available
-        guard on != isOn else { return }
-        isOn = on
-        if on {
+        isOn = on && PrivateTouchBar.available
+        apply()
+    }
+
+    private func apply() {
+        guard isShown != (isOn && !isAway) else { return }
+        isShown.toggle()
+        if isShown {
             PrivateTouchBar.addSystemTrayItem(tray)
             PrivateTouchBar.setControlStripPresence(trayId, true)
             PrivateTouchBar.showCloseBox(true)

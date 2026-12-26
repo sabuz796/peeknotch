@@ -140,6 +140,7 @@ extension StatusController {
             return
         }
         UserDefaults.standard.set(on, forKey: key)
+        wantedAt = Date()
         // Sound choices play back so they are audible without waiting for a
         // turn; turning a cue off is silent, matching the native-menu days.
         switch key {

@@ -41,6 +41,8 @@ final class StatusController: NSObject {
     var answered: [String: Double] = [:]
 
     let launchedAt = Date()
+    // When the user last asked for the bot: opened the app or changed a setting.
+    var wantedAt = Date()
     var notNeededSince: Date?
     let launchGrace: TimeInterval = 5
     let idleQuitDelay: TimeInterval = 3
@@ -165,6 +167,12 @@ final class StatusController: NSObject {
         pollTimer = t
         tick()
         startKeyMonitor()
+        // Opening the app while it hides brings the bot back. A click in the
+        // panel also activates the app, and does not.
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil,
+                                               queue: .main) { [weak self] _ in
+            if let self, !self.panelIsOpen { self.wantedAt = Date() }
+        }
         // A new launch voids a prior explicit Quit.
         try? FileManager.default.removeItem(atPath: quitIntentPath)
         ensureExtensionInstalled()
@@ -309,16 +317,16 @@ final class StatusController: NSObject {
             notNeededSince = nil
             return
         }
-        // A live Pi session keeps the app alive, unless Hide After 5 Minutes is on
-        // and every session has done nothing for idleQuitAfter: then the app
-        // steps aside, and the extension brings it back on the next run or
-        // prompt. Dead sessions were already reaped by evaluate(), so
-        // `sessions` is the live set.
+        // A live Pi session keeps the bot up, unless Hide After 5 Minutes is on
+        // and every session has done nothing for idleQuitAfter. Dead sessions
+        // were already reaped by evaluate(), so `sessions` is the live set.
         let piOpen = !sessions.isEmpty
         let idle = hideWhenIdle && SessionRules.idleLongEnough(Array(sessions.values), now: now.timeIntervalSince1970,
-                                                               since: launchedAt.timeIntervalSince1970)
-        if piOpen && !idle {
+                                                               since: wantedAt.timeIntervalSince1970)
+        let presence = SessionRules.presence(piOpen: piOpen, idle: idle, inNotch: notch.isOn)
+        if presence != .quit {
             notNeededSince = nil
+            setAway(presence == .hide)
             return
         }
         if let since = notNeededSince {
@@ -329,6 +337,14 @@ final class StatusController: NSObject {
         } else {
             notNeededSince = now
         }
+    }
+
+    // Out of sight, the bot costs no animation on the Touch Bar either.
+    private func setAway(_ away: Bool) {
+        guard away != notch.isAway else { return }
+        notch.isAway = away
+        touchBar.isAway = away
+        iconView.mirrorsChanged()
     }
 
     // MARK: render

@@ -749,7 +749,7 @@ export default function (pi: ExtensionAPI) {
 		safe((ctx) => {
 			prompting.add(sessionIdOf(ctx));
 			writeState(ctx, pi, "permission", "Awaiting input", { started: true, remember: false });
-			// The app quits after 5 idle minutes; a prompt must bring it back.
+			// In the menu bar the app quits after 5 idle minutes; a prompt must bring it back.
 			ensureAppRunning();
 		}),
 	);

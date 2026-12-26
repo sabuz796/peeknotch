@@ -296,6 +296,64 @@ final class NotchTests: XCTestCase {
         XCTAssertEqual(window.frame, closed)
     }
 
+    // MARK: away
+
+    private func wait(_ seconds: Double) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+
+    func testAnAwayBarLeavesTheScreenAndOpensWhereTheMouseRests() throws {
+        let (bar, _, _) = makeBar()
+        var mouse = NSPoint(x: -500, y: -500)
+        bar.mouse = { mouse }
+        let one = [row("s", .idle)]
+        bar.update(rows: one, asks: [])
+        let window = try XCTUnwrap(bar.view.window), place = NSPoint(x: window.frame.midX, y: window.frame.midY)
+        XCTAssertTrue(window.isVisible)
+        bar.isAway = true
+        wait(0.4)
+        XCTAssertFalse(window.isVisible)
+        bar.update(rows: one, asks: [])
+        wait(0.4)
+        XCTAssertFalse(window.isVisible, "a tick does not bring it back")
+
+        mouse = place
+        bar.update(rows: one, asks: [])
+        mouse = NSPoint(x: -500, y: -500)
+        wait(0.4)
+        XCTAssertFalse(window.isVisible, "the mouse only passed by")
+
+        mouse = place
+        bar.update(rows: one, asks: [])
+        wait(0.4)
+        XCTAssertTrue(window.isVisible && bar.isOpen)
+        bar.update(rows: one, asks: [])
+        XCTAssertTrue(window.isVisible && bar.isOpen, "a tick leaves it open")
+
+        mouse = NSPoint(x: -500, y: -500)
+        bar.update(rows: one, asks: [])
+        wait(0.4)
+        XCTAssertFalse(window.isVisible || bar.isOpen)
+        bar.isAway = false
+        XCTAssertTrue(window.isVisible)
+        XCTAssertFalse(bar.isOpen)
+    }
+
+    func testAnAwayBarComesBackForThePanelAndForAQuestion() throws {
+        let (bar, _, _) = makeBar()
+        bar.mouse = { NSPoint(x: -500, y: -500) }
+        bar.update(rows: [row("s", .idle)], asks: [])
+        let window = try XCTUnwrap(bar.view.window)
+        bar.isAway = true
+        wait(0.4)
+        bar.setCovered(true)
+        XCTAssertTrue(window.isVisible, "the panel hangs from it")
+        bar.setCovered(false)
+        bar.update(rows: [row("s", .idle)], asks: [])
+        wait(0.4)
+        XCTAssertFalse(window.isVisible)
+        bar.update(rows: [row("s", .waiting)], asks: [.init(id: "a", session: "s", command: "rm -rf x")])
+        XCTAssertTrue(window.isVisible && bar.isOpen)
+    }
+
     func testUnderAQuestionARowGoesToTheTerminal() throws {
         let (bar, _, _) = makeBar()
         var opened: [String] = []

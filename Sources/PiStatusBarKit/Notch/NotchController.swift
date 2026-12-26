@@ -4,13 +4,15 @@ import Cocoa
 // place. Closed it shows the bot and how many sessions are working; the mouse
 // opens it on the sessions, a click on one opens its card, and a risky command
 // opens it by itself. It never takes the keyboard: the terminal keeps it, and
-// the same question is there.
+// the same question is there. When Pi has long been idle it is away: off the
+// screen until the mouse rests where it was.
 final class NotchController: NSObject {
     private lazy var panel = makePanel()
     private lazy var content = NotchView()
     private(set) var isOn = false
     private(set) var isHovered = false
     private(set) var isCovered = false // the panel hangs from the closed bar
+    var isAway = false { didSet { if isOn { settle() } } }
     private var menu: NSMenu? // open under the bot; the bar stays open behind it
     private(set) var ask: NotchRules.Ask?
     private var shownAt: TimeInterval = 0
@@ -25,6 +27,7 @@ final class NotchController: NSObject {
     var settingsRequested: () -> Void = {}
     var popUp: (NSMenu, NSPoint) -> Void = { $0.popUp(positioning: nil, at: $1, in: nil) }
     var card: (String) -> NotchRules.Card? = { _ in nil }
+    var mouse: () -> NSPoint = { NSEvent.mouseLocation }
     var clock: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
 
     var isOpen: Bool { isHovered || ask != nil }
@@ -74,10 +77,12 @@ final class NotchController: NSObject {
         self.rows = ask != nil ? rows : rows.map { var row = $0; row.focusHint = "Show this session"; return row }
         // An exit can be missed while the bar changes size under the mouse.
         // The top row of pixels reports a point on the edge, hence the margin.
-        if isHovered, menu == nil, panel.isVisible, !panel.frame.insetBy(dx: -2, dy: -2).contains(NSEvent.mouseLocation) {
+        if isHovered, menu == nil, panel.isVisible, !isUnderMouse {
             isHovered = false
             picked = nil
         }
+        // Off the screen it gets no mouse events, and lets clicks through.
+        if isAway, !panel.isVisible, isUnderMouse { perform(#selector(arrive), with: nil, afterDelay: 0.2) }
         render(animated: true)
     }
 
@@ -105,6 +110,11 @@ final class NotchController: NSObject {
 
     // MARK: hover
 
+    private var isUnderMouse: Bool { target.insetBy(dx: -2, dy: -2).contains(mouse()) }
+
+    // Still there a moment later: not a mouse passing by.
+    @objc private func arrive() { if isAway, isUnderMouse { setHovered(true) } }
+
     // Leaving waits a moment, so brushing past the edge does not close it.
     private func mouse(inside: Bool) {
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(leave), object: nil)
@@ -128,7 +138,7 @@ final class NotchController: NSObject {
             isHovered = false
             picked = nil
             render(animated: false)
-        } else if panel.frame.contains(NSEvent.mouseLocation) {
+        } else if isUnderMouse {
             setHovered(true)
         }
     }
@@ -143,10 +153,21 @@ final class NotchController: NSObject {
         popUp(menu, NSPoint(x: target.minX + 5, y: target.maxY - content.barHeight - 4))
         content.settings.isLit = false
         self.menu = nil
-        if !panel.frame.contains(NSEvent.mouseLocation) { setHovered(false) }
+        if !isUnderMouse { setHovered(false) }
     }
 
     // MARK: window
+
+    private var isWanted: Bool { isOn && (!isAway || isOpen || isCovered || menu != nil) }
+
+    private func settle() {
+        if isWanted {
+            if !panel.isVisible { panel.orderFrontRegardless() }
+        } else if panel.isVisible {
+            perform(#selector(vanish), with: nil, afterDelay: 0.25) // once it has closed
+        }
+    }
+    @objc private func vanish() { if !isWanted { panel.orderOut(nil) } }
 
     // The screen with a notch, else the one with the menu bar. Read on every
     // tick, so plugging in a display moves the bar without an observer.
@@ -160,6 +181,7 @@ final class NotchController: NSObject {
         // In place of a notch it only has to hold the bot, whatever the menu bar's height.
         if notch == 0 { bar = NotchRules.capsuleHeight }
         content.setOpen(isOpen, hovered: isHovered, barHeight: bar)
+        settle()
         // Over a full-screen app only while there is a question to answer.
         let spaces: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         let wanted = ask == nil ? spaces : spaces.union(.fullScreenAuxiliary)

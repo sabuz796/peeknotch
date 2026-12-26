@@ -261,4 +261,12 @@ final class SessionRulesTests: XCTestCase {
         XCTAssertTrue(SessionRules.idleLongEnough(sessions, now: now + 300, since: now),
                       "5 min after launch: off")
     }
+
+    func testAnIdleBotHidesInTheNotchAndQuitsInTheMenuBar() {
+        XCTAssertEqual(SessionRules.presence(piOpen: true, idle: false, inNotch: true), .show)
+        XCTAssertEqual(SessionRules.presence(piOpen: true, idle: false, inNotch: false), .show)
+        XCTAssertEqual(SessionRules.presence(piOpen: true, idle: true, inNotch: true), .hide)
+        XCTAssertEqual(SessionRules.presence(piOpen: true, idle: true, inNotch: false), .quit)
+        XCTAssertEqual(SessionRules.presence(piOpen: false, idle: false, inNotch: true), .quit)
+    }
 }
