@@ -2,6 +2,15 @@
 
 Versions are tags on this repository. Only released versions are listed here, newest first. The installed app is what each entry describes; build-internal work and documentation-only commits are left out unless they change what the app or its installer does.
 
+## [Unreleased]
+
+- Each session row now has its own orb instead of a second copy of the bot, from [Thinking Orbs](https://www.thinkingorbs.com/) (MIT). Its motion tells thinking, running a tool, looking things up, waiting and idle apart.
+- A session without a name now shows how its first prompt starts, with its project next to the status, so two sessions in one folder can be told apart. `/name` still wins.
+- Clicking a session that runs in Rex opens Rex on that session's tab.
+- A notch bar at the top centre of the screen, on Macs with and without a notch. It shows the bot and how many sessions are working; move the mouse over it to see every session, and click one to jump to its terminal. Turn it off with **Show Notch Bar** in the ⋯ menu.
+- Pi now asks before it runs a risky command: a recursive `rm`, `sudo`, or `chmod`/`chown` with `777`. The question appears in the terminal and in the notch bar with the full command. Answer in either place and the other one closes. Where Pi has no terminal to ask in, such as `pi -p` or a background subagent, these commands are blocked. This stays on when the notch bar is off.
+- The bot has five new moves. It thinks while Pi works, leans in for a closer look while Pi waits for you, sometimes does a spinning jump when a turn finishes, and stretches or dozes off when idle.
+
 ## [0.1.1]
 
 - The app now steps aside when Pi has nothing going on. After 5 minutes with no session working or waiting for you, it quits, and the Pi extension starts it again on the next run or prompt. If you'd rather keep the bot up whenever Pi is open, turn off **Hide When Idle** in the ⋯ menu.

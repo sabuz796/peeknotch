@@ -36,6 +36,10 @@ final class StatusController: NSObject {
     var touchBarShowText = true
     var touchBarShowTimer = true
 
+    let notch = NotchController()
+    // Requests answered from the notch and when, until the extension collects them.
+    var answered: [String: Double] = [:]
+
     let launchedAt = Date()
     var notNeededSince: Date?
     let launchGrace: TimeInterval = 5
@@ -53,6 +57,7 @@ final class StatusController: NSObject {
         vc.settings = { [weak self] in
             guard let self else { return .off }
             return .init(showTimer: self.showTimer, showText: self.showLabel, hideWhenIdle: self.hideWhenIdle,
+                         notch: self.notch.isOn,
                          permission: self.cues.permissionEnabled, finish: self.cues.doneEnabled,
                          touchBar: TouchBarHardware.present
                              ? .init(on: self.touchBar.isOn, showText: self.touchBarShowText,
@@ -63,9 +68,7 @@ final class StatusController: NSObject {
         // Read the session at click time: a failed focus makes the extension
         // write a new pane id while the panel stays open.
         vc.focusSessionRequested = { [weak self] id in
-            guard let self, let s = self.sessions[id] else { return }
-            self.focusSession(id: s.id, app: s.terminalApp, pane: s.terminalWindowId,
-                              workspace: s.terminalWorkspaceId, termProgram: s.termProgram)
+            self?.focusSession(id: id)
         }
         vc.reportRequested = {
             guard let url = URL(string: issuesURL) else { return }
@@ -137,6 +140,9 @@ final class StatusController: NSObject {
                               workspace: s.terminalWorkspaceId, termProgram: s.termProgram)
         }
         iconView.mirrorsChanged()
+        notch.answered = { [weak self] ask, allow in self?.answer(ask, allow: allow) }
+        notch.focusRequested = { [weak self] id in self?.focusSession(id: id) }
+        if d.object(forKey: "notchBar") == nil || d.bool(forKey: "notchBar") { notch.setOn(true) }
         render(label: "", bot: .idle, startedAt: 0)
         let t = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(t, forMode: .common)
@@ -197,6 +203,7 @@ final class StatusController: NSObject {
         reloadSessions()
         evaluate()
         checkLifecycle()
+        refreshNotch()
         if panelPopover?.isShown == true { menuPanel.refreshSessions(panelSessions()) }
     }
 
@@ -316,6 +323,7 @@ final class StatusController: NSObject {
         activeBase = label
         self.startedAt = startedAt
         iconView.show(bot)
+        notch.showLead(bot, badge: iconView.badge)
         applyTitle()
         layoutIcon()
     }

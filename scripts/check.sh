@@ -53,6 +53,7 @@ echo "== tsc"
 npx tsc --noEmit
 echo "== extension tests"
 node tests/extension.test.mjs
+node --test --test-timeout=20000 --test-force-exit tests/permission.test.mjs
 echo "== shell syntax"
 bash -n build.sh
 echo "== whitespace"

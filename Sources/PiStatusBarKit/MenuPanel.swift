@@ -98,17 +98,16 @@ func panelLabel(_ text: String, font: NSFont = .systemFont(ofSize: 13),
     return label
 }
 
-// The menu bar's own bot, at row size: the session's state in the same shape
-// and motion the menu bar shows it.
+// The orb on a row: what that one session is doing. The bot stays the mark of
+// the app as a whole, so a list never shows the same mark twice.
 final class SessionMarkView: NSView {
-    private let bot: BotView
+    private let orb: OrbView
 
-    init(state: BotState, badge: BotBadge? = nil) {
-        // Each row gets its own seed, so two working rows do not move in step.
-        bot = BotView(state: state, seed: UInt64.random(in: 1...9999))
+    init(state: OrbState, badge: BotBadge? = nil) {
+        orb = OrbView(state: state)
         super.init(frame: NSRect(x: 0, y: 0, width: 22, height: 22))
         translatesAutoresizingMaskIntoConstraints = false
-        addSubview(bot)
+        addSubview(orb)
         NSLayoutConstraint.activate([
             widthAnchor.constraint(equalToConstant: 22),
             heightAnchor.constraint(equalToConstant: 22),
@@ -118,14 +117,107 @@ final class SessionMarkView: NSView {
     }
     required init?(coder: NSCoder) { fatalError("not supported") }
 
-    var badge: BotBadge? { bot.badge }
+    var badge: BotBadge? { orb.badge }
+    var state: OrbState { orb.state }
 
-    // A resting session is quieter than one that needs attention, unless its
-    // badge (a turn that just finished) is showing.
-    func show(_ state: BotState, badge: BotBadge? = nil) {
-        bot.show(state)
-        bot.badge = badge
-        bot.alphaValue = state == .idle && badge == nil ? 0.5 : 1
+    func show(_ state: OrbState, badge: BotBadge? = nil) {
+        orb.show(state)
+        orb.badge = badge
+    }
+}
+
+// One row per live session. The panel's Now view and the notch show the same list.
+final class SessionListView: NSStackView {
+    typealias RowViews = (mark: SessionMarkView, name: NSTextField, activity: NSTextField,
+                          elapsed: NSTextField, row: PanelHoverRow)
+
+    var focusRequested: (String) -> Void = { _ in }
+    private(set) var sessionViews: [String: RowViews] = [:]
+    private(set) var sessionOrder: [String] = []
+
+    init() {
+        super.init(frame: .zero)
+        orientation = .vertical
+        alignment = .leading
+        spacing = 0
+    }
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
+    func rebuild(_ sessions: [MenuPanelViewController.SessionRow]) {
+        arrangedSubviews.forEach { $0.removeFromSuperview() }
+        sessionViews.removeAll()
+        sessionOrder = sessions.map { $0.id }
+        for s in sessions {
+            let row = sessionRow(s)
+            addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+        }
+    }
+
+    // Name, activity text, mark, clock and focus hint move together, in place,
+    // on every tick. Returns false, changing nothing, when the sessions or
+    // their order differ: that needs a rebuild.
+    func update(_ sessions: [MenuPanelViewController.SessionRow]) -> Bool {
+        guard sessions.map({ $0.id }) == sessionOrder else { return false }
+        for s in sessions {
+            guard let v = sessionViews[s.id] else { continue }
+            v.mark.show(s.orb, badge: s.badge)
+            v.name.stringValue = s.name
+            v.activity.stringValue = s.activity
+            v.activity.textColor = s.bot == .waiting ? .labelColor : .secondaryLabelColor
+            v.elapsed.stringValue = s.elapsed
+            describe(v.row, s)
+        }
+        return true
+    }
+
+    private func spoken(_ s: MenuPanelViewController.SessionRow) -> String {
+        SessionReading.joined([s.activity, s.elapsed], separator: ", ")
+    }
+
+    private func describe(_ row: PanelHoverRow, _ s: MenuPanelViewController.SessionRow) {
+        row.toolTip = s.focusHint.isEmpty ? nil : s.focusHint
+        row.setAccessibilityLabel(s.name)
+        row.setAccessibilityValue(spoken(s))
+        row.setAccessibilityHelp(row.toolTip)
+    }
+
+    private func sessionRow(_ s: MenuPanelViewController.SessionRow) -> NSView {
+        let row = PanelHoverRow()
+        row.translatesAutoresizingMaskIntoConstraints = false
+        let id = s.id
+        row.activate = { [weak self] in self?.focusRequested(id) }
+        row.setAccessibilityElement(true)
+        row.setAccessibilityRole(.button)
+        describe(row, s)
+
+        let mark = SessionMarkView(state: s.orb, badge: s.badge)
+        let name = panelLabel(s.name, font: .systemFont(ofSize: 13, weight: .medium))
+        let activity = panelLabel(s.activity, font: .systemFont(ofSize: 12),
+                                  color: s.bot == .waiting ? .labelColor : .secondaryLabelColor)
+        let elapsed = panelLabel(s.elapsed, font: .monospacedDigitSystemFont(ofSize: 12, weight: .regular),
+                                 color: .secondaryLabelColor)
+        elapsed.setContentCompressionResistancePriority(.required, for: .horizontal)
+        elapsed.setContentHuggingPriority(.required, for: .horizontal)
+        for v in [name, activity] {
+            v.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        }
+        [mark, name, activity, elapsed].forEach(row.addSubview)
+        NSLayoutConstraint.activate([
+            row.heightAnchor.constraint(equalToConstant: 44),
+            mark.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 14),
+            mark.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+            name.leadingAnchor.constraint(equalTo: mark.trailingAnchor, constant: 10),
+            name.bottomAnchor.constraint(equalTo: row.centerYAnchor, constant: 1),
+            name.trailingAnchor.constraint(lessThanOrEqualTo: elapsed.leadingAnchor, constant: -8),
+            activity.leadingAnchor.constraint(equalTo: name.leadingAnchor),
+            activity.topAnchor.constraint(equalTo: row.centerYAnchor, constant: 1),
+            activity.trailingAnchor.constraint(lessThanOrEqualTo: elapsed.leadingAnchor, constant: -8),
+            elapsed.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -16),
+            elapsed.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+        ])
+        sessionViews[s.id] = (mark, name, activity, elapsed, row)
+        return row
     }
 }
 
@@ -136,9 +228,10 @@ enum PanelTab: Int {
 final class MenuPanelViewController: NSViewController {
     // bot is SessionReading.botState of the session's effective state; activity
     // is the reading's one-line text; focusHint is the row's tooltip, empty
-    // when the session has no terminal to focus; badge is the red ! or green tick.
+    // when the session has no terminal to focus; badge is the red ! or green tick;
+    // orb is the row's mark.
     typealias SessionRow = (bot: BotState, name: String, activity: String, elapsed: String, id: String,
-                            focusHint: String, badge: BotBadge?)
+                            focusHint: String, badge: BotBadge?, orb: OrbState)
 
     struct TouchBarSettings {
         var on: Bool
@@ -150,13 +243,14 @@ final class MenuPanelViewController: NSViewController {
         var showTimer: Bool
         var showText: Bool
         var hideWhenIdle: Bool
+        var notch: Bool
         var permission: Bool
         var finish: Bool
         // nil on a Mac without a Touch Bar, and then its section is not offered.
         var touchBar: TouchBarSettings?
 
-        static let off = Settings(showTimer: false, showText: false, hideWhenIdle: false, permission: false, finish: false,
-                                  touchBar: nil)
+        static let off = Settings(showTimer: false, showText: false, hideWhenIdle: false, notch: false,
+                                  permission: false, finish: false, touchBar: nil)
     }
 
     // Data and actions come from StatusController; the panel owns no state,
@@ -175,9 +269,9 @@ final class MenuPanelViewController: NSViewController {
     private let nowView = NSStackView()
     private let stats: StatsView
     private var statsTimer: Timer?
-    // Session row views that tick() keeps current while the panel is open.
-    private(set) var sessionViews: [String: (mark: SessionMarkView, name: NSTextField, activity: NSTextField,
-                                             elapsed: NSTextField, row: PanelHoverRow)] = [:]
+    private let sessionList = SessionListView()
+    var sessionViews: [String: SessionListView.RowViews] { sessionList.sessionViews }
+    var sessionOrder: [String] { sessionList.sessionOrder }
 
     init(store: DashboardStore) {
         self.store = store
@@ -207,6 +301,7 @@ final class MenuPanelViewController: NSViewController {
             stack.addArrangedSubview(part)
             part.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
+        sessionList.focusRequested = { [weak self] id in self?.focusSessionRequested(id) }
         view = container
         select(.now)
     }
@@ -322,6 +417,7 @@ final class MenuPanelViewController: NSViewController {
         item("Show Activity Text", #selector(toggleItem(_:)), on: s.showText, tag: "showLabel")
         item("Show Timer", #selector(toggleItem(_:)), on: s.showTimer, tag: "showTimer")
         item("Hide When Idle", #selector(toggleItem(_:)), on: s.hideWhenIdle, tag: "hideWhenIdle")
+        item("Show Notch Bar", #selector(toggleItem(_:)), on: s.notch, tag: "notchBar")
         // The Touch Bar has its own text and timer settings; they only apply while it is on.
         if let tb = s.touchBar {
             menu.addItem(.separator())
@@ -356,14 +452,9 @@ final class MenuPanelViewController: NSViewController {
     func rebuildNow() {
         guard isViewLoaded else { return }
         nowView.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        sessionViews.removeAll()
         let sessions = rows()
-        sessionOrder = sessions.map { $0.id }
-        if sessions.isEmpty {
-            addToNow(emptyState())
-        } else {
-            for s in sessions { addToNow(sessionRow(s)) }
-        }
+        sessionList.rebuild(sessions)
+        addToNow(sessions.isEmpty ? emptyState() : sessionList)
         addToNow(footer())
         if !nowView.isHidden { fitSize() }
     }
@@ -373,72 +464,10 @@ final class MenuPanelViewController: NSViewController {
         v.widthAnchor.constraint(equalTo: nowView.widthAnchor).isActive = true
     }
 
-    // Name, activity text, mark, clock and focus hint move together, in place,
-    // on every tick.
     func refreshSessions(_ sessions: [SessionRow]) {
         guard isViewLoaded, !nowView.isHidden else { return }
         // A session that starts or ends, or a new order, needs a rebuild.
-        if sessions.map({ $0.id }) != sessionOrder { rebuildNow(); return }
-        for s in sessions {
-            guard let v = sessionViews[s.id] else { continue }
-            v.mark.show(s.bot, badge: s.badge)
-            v.name.stringValue = s.name
-            v.activity.stringValue = s.activity
-            v.activity.textColor = s.bot == .waiting ? .labelColor : .secondaryLabelColor
-            v.elapsed.stringValue = s.elapsed
-            describe(v.row, s)
-        }
-    }
-
-    private(set) var sessionOrder: [String] = []
-
-    private func spoken(_ s: SessionRow) -> String {
-        SessionReading.joined([s.activity, s.elapsed], separator: ", ")
-    }
-
-    private func describe(_ row: PanelHoverRow, _ s: SessionRow) {
-        row.toolTip = s.focusHint.isEmpty ? nil : s.focusHint
-        row.setAccessibilityLabel(s.name)
-        row.setAccessibilityValue(spoken(s))
-        row.setAccessibilityHelp(row.toolTip)
-    }
-
-    private func sessionRow(_ s: SessionRow) -> NSView {
-        let row = PanelHoverRow()
-        row.translatesAutoresizingMaskIntoConstraints = false
-        let id = s.id
-        row.activate = { [weak self] in self?.focusSessionRequested(id) }
-        row.setAccessibilityElement(true)
-        row.setAccessibilityRole(.button)
-        describe(row, s)
-
-        let mark = SessionMarkView(state: s.bot, badge: s.badge)
-        let name = panelLabel(s.name, font: .systemFont(ofSize: 13, weight: .medium))
-        let activity = panelLabel(s.activity, font: .systemFont(ofSize: 12),
-                                  color: s.bot == .waiting ? .labelColor : .secondaryLabelColor)
-        let elapsed = panelLabel(s.elapsed, font: .monospacedDigitSystemFont(ofSize: 12, weight: .regular),
-                                 color: .secondaryLabelColor)
-        elapsed.setContentCompressionResistancePriority(.required, for: .horizontal)
-        elapsed.setContentHuggingPriority(.required, for: .horizontal)
-        for v in [name, activity] {
-            v.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        }
-        [mark, name, activity, elapsed].forEach(row.addSubview)
-        NSLayoutConstraint.activate([
-            row.heightAnchor.constraint(equalToConstant: 44),
-            mark.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 14),
-            mark.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-            name.leadingAnchor.constraint(equalTo: mark.trailingAnchor, constant: 10),
-            name.bottomAnchor.constraint(equalTo: row.centerYAnchor, constant: 1),
-            name.trailingAnchor.constraint(lessThanOrEqualTo: elapsed.leadingAnchor, constant: -8),
-            activity.leadingAnchor.constraint(equalTo: name.leadingAnchor),
-            activity.topAnchor.constraint(equalTo: row.centerYAnchor, constant: 1),
-            activity.trailingAnchor.constraint(lessThanOrEqualTo: elapsed.leadingAnchor, constant: -8),
-            elapsed.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -16),
-            elapsed.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-        ])
-        sessionViews[s.id] = (mark, name, activity, elapsed, row)
-        return row
+        if !sessionList.update(sessions) { rebuildNow() }
     }
 
     private func emptyState() -> NSView {

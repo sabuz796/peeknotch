@@ -28,6 +28,21 @@ private func sanePid(_ value: Any?) -> Int32? {
     return Int32(d)
 }
 
+// A risky command waiting for a yes. The id names the answer file, so only the
+// shape the extension makes (a UUID) is let through: never a path.
+struct PermissionRequest: Equatable {
+    let id: String
+    let command: String
+
+    init?(json value: Any?) {
+        guard let r = value as? [String: Any],
+              let id = (r["id"] as? String).flatMap(UUID.init(uuidString:)),
+              let command = r["command"] as? String, !command.isEmpty else { return nil }
+        self.id = id.uuidString.lowercased()
+        self.command = command
+    }
+}
+
 // One session's state file, as the extension wrote it.
 struct Session {
     var id: String
@@ -36,6 +51,7 @@ struct Session {
     var project: String
     var cwd: String
     var sessionName: String
+    var firstMessage: String
     var termProgram: String
     var terminalApp: String
     var terminalWindowId: String
@@ -43,6 +59,7 @@ struct Session {
     var pid: Int32
     var started: Bool
     var startedAt: Double
+    var request: PermissionRequest?
     var ts: Double
     var eff: String = "" // the derived state, set by the app
 
@@ -53,6 +70,7 @@ struct Session {
         self.project = o["project"] as? String ?? ""
         self.cwd = o["cwd"] as? String ?? ""
         self.sessionName = o["sessionName"] as? String ?? ""
+        self.firstMessage = o["firstMessage"] as? String ?? ""
         self.termProgram = o["term_program"] as? String ?? ""
         self.terminalApp = o["terminalApp"] as? String ?? ""
         self.terminalWindowId = o["terminalWindowId"] as? String ?? ""
@@ -60,6 +78,7 @@ struct Session {
         self.pid = sanePid(o["pid"]) ?? 0
         self.started = o["started"] as? Bool ?? true
         self.startedAt = saneSeconds(o["startedAt"])
+        self.request = PermissionRequest(json: o["request"])
         self.ts = saneSeconds(o["ts"])
     }
 }
@@ -79,8 +98,22 @@ func terminalAppName(_ termProgram: String) -> String? {
     case "alacritty": return "Alacritty"
     case "WezTerm": return "WezTerm"
     case "Hyper": return "Hyper"
+    case "rex": return "Rex"
     default: return nil
     }
+}
+
+// Rex's command line tool. It ships inside the app's support folder and is on
+// no PATH.
+let rexCLI = NSHomeDirectory() + "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+
+// The command that shows a Rex pane, or nil for anything but a full block id:
+// the value comes from a state file and must never read as an option.
+// shortcut: picks the tab inside the pane's own Rex session; a window showing
+// another session stays on it, switch that too if people run several.
+func rexFocusCommand(_ pane: String) -> [String]? {
+    guard pane.range(of: "^block:[0-9a-f-]+$", options: .regularExpression) != nil else { return nil }
+    return [rexCLI, "focus", "--autostart=false", "-s", pane, pane]
 }
 
 enum SessionRules {

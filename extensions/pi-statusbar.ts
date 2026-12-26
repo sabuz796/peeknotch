@@ -18,12 +18,17 @@
  *   cwd:        "/Users/you/my-app",
  *   sessionId:  "<pi session id>",
  *   sessionName:"my fix" (pi session name, may be ""),
+ *   firstMessage:"fix the login" (start of the first prompt, names an unnamed session, may be ""),
  *   term_program: "iTerm.app" | "" (for click-to-focus, may be ""),
  *   pid:        12345 (this pi process; the app uses kill(pid,0) for liveness),
  *   started:    true (false only for a merely-opened session with no activity yet),
  *   startedAt:  1730000000 (unix sec the turn began, 0 = no clock),
+ *   request:    { id, command } while a risky command waits for a yes, else null,
  *   ts:         1730000005 (unix sec of this write)
  * }
+ *
+ * A risky bash command (see isRisky) is held until the user answers, in the
+ * terminal or in the app, which writes answers.d/<request id>.json.
  *
  * Install: nothing manual. The app bundles this file and writes it to
  * ~/.pi/agent/extensions/ on launch; start or restart a Pi session so Pi loads
@@ -36,6 +41,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { randomUUID } from "node:crypto";
 import { spawn, execFile, execFileSync } from "node:child_process";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
@@ -43,6 +49,8 @@ const BUNDLE_ID = "io.github.sabuz796.pistatusbar";
 
 const DIR = path.join(os.homedir(), ".pi", "statusbar");
 const STATE_DIR = path.join(DIR, "state.d");
+// The app's answers to permission requests, one file per request id.
+const ANSWER_DIR = path.join(DIR, "answers.d");
 const QUIT_MARKER = path.join(DIR, "quit-intent");
 // The app drops {ts} here when a click-to-focus exits nonzero, which means
 // the state file's pane id has probably gone stale.
@@ -74,6 +82,11 @@ const TOOL_LABELS: Record<string, string> = {
 
 type State = "idle" | "thinking" | "tool" | "permission" | "done";
 
+interface PermissionRequest {
+	id: string;
+	command: string;
+}
+
 interface StatusFile {
 	state: State;
 	label: string;
@@ -81,6 +94,7 @@ interface StatusFile {
 	cwd: string;
 	sessionId: string;
 	sessionName: string;
+	firstMessage: string;
 	term_program: string;
 	terminalApp: string;
 	terminalWindowId: string;
@@ -88,6 +102,7 @@ interface StatusFile {
 	pid: number;
 	started: boolean;
 	startedAt: number;
+	request: PermissionRequest | null;
 	ts: number;
 }
 
@@ -124,6 +139,10 @@ function log(level: "info" | "warn" | "error", event: string, fields: Record<str
 const lastGood = new Map<string, { state: State; label: string; startedAt: number }>();
 // Sessions with a UI prompt open: the beat must not clobber "permission".
 const prompting = new Set<string>();
+// How each session's first prompt starts: what tells unnamed sessions apart.
+const firstMessages = new Map<string, string>();
+// The risky command each session is asking about, if any.
+const requests = new Map<string, PermissionRequest>();
 
 // Heartbeat: a working state is refreshed every 30s so the app can treat a
 // stale timestamp as a dead/stuck session after ~3 missed beats instead of
@@ -149,6 +168,17 @@ function sessionIdOf(ctx: ExtensionContext): string {
 		if (id) return safeId(String(id));
 	} catch {}
 	return "unknown";
+}
+
+// The start of a user message on one line, "" for anything else. Pi expands a
+// skill command into the whole skill, so that is put back as it was typed.
+export function promptStart(message: unknown): string {
+	const m = message as { role?: unknown; content?: unknown } | undefined;
+	if (m?.role !== "user") return "";
+	const text = typeof m.content === "string" ? m.content
+		: Array.isArray(m.content) ? m.content.map((c) => (c?.type === "text" ? c.text : "")).join(" ") : "";
+	const typed = text.replace(/^<skill name="([^"]+)"[\s\S]*?<\/skill>/, "/skill:$1");
+	return [...typed.replace(/\s+/g, " ").trim()].slice(0, 80).join("");
 }
 
 function statePath(id: string): string {
@@ -267,6 +297,16 @@ function sweepStale(): void {
 	}
 }
 
+// Answers nobody collected: the terminal won the race, or Pi died waiting.
+function sweepAnswers(): void {
+	try {
+		for (const f of fs.readdirSync(ANSWER_DIR)) {
+			const full = path.join(ANSWER_DIR, f);
+			if (Date.now() - fs.statSync(full).mtimeMs > 60_000) fs.rmSync(full, { force: true });
+		}
+	} catch {}
+}
+
 function writeState(
 	ctx: ExtensionContext,
 	pi: ExtensionAPI,
@@ -296,6 +336,7 @@ function writeState(
 		cwd,
 		sessionId: id,
 		sessionName,
+		firstMessage: firstMessages.get(id) ?? "",
 		term_program: process.env.TERM_PROGRAM || "",
 		terminalApp: typeof prev.terminalApp === "string" ? prev.terminalApp : "",
 		terminalWindowId: typeof prev.terminalWindowId === "string" ? prev.terminalWindowId : "",
@@ -303,6 +344,7 @@ function writeState(
 		pid: process.pid,
 		started: opts.started ?? (typeof prev.started === "boolean" ? prev.started : true),
 		startedAt,
+		request: state === "permission" ? (requests.get(id) ?? null) : null,
 		ts: now,
 	};
 	if (opts.remember ?? true) lastGood.set(id, { state, label, startedAt });
@@ -339,6 +381,12 @@ export function paneFromTmux(out: string, ancestors: number[],
 		if (paneId && panePid && ancestors.includes(Number(panePid))) return { app, paneId };
 	}
 	return null;
+}
+
+// Rex names the pane in the environment. TERM_PROGRAM must agree: another
+// terminal started from a Rex pane inherits REX_BLOCK.
+export function paneFromRex(env: NodeJS.ProcessEnv): { app: string; paneId: string } | null {
+	return env.TERM_PROGRAM === "rex" && env.REX_BLOCK ? { app: "Rex", paneId: env.REX_BLOCK } : null;
 }
 
 export function paneFromCmux(out: string): { app: string; paneId: string; workspaceId?: string } | null {
@@ -400,6 +448,8 @@ async function detectPaneAsync(): Promise<PaneHint | null | undefined> {
 	const tmuxOut = await execOut("tmux", ["list-panes", "-a", "-F", "#{pane_id} #{pane_pid}"]);
 	const tmux = tmuxOut ? paneFromTmux(tmuxOut, ancestors, "tmux") : null;
 	if (tmux) return tmux;
+	const rex = paneFromRex(process.env);
+	if (rex) return rex;
 	const cmux = paneFromCmux((await execOut("cmux", ["identify"])) ?? "");
 	if (cmux) return cmux;
 	return null;
@@ -467,10 +517,67 @@ function startPaneTimer(): void {
 	paneTimer.unref?.();
 }
 
+// Commands worth a yes first: recursive rm, sudo, and chmod/chown 777. Matched
+// on the text, so it is a safety net against accidents, not a sandbox.
+const RISKY = [/\brm\b[^;&|\n]*\s(-[a-z]*r[a-z]*|--recursive)\b/i, /\bsudo\b/i, /\b(chmod|chown)\b[^;&|\n]*777/i];
+
+export function isRisky(command: string): boolean {
+	const joined = command.replace(/\\\n/g, " "); // a line continued with a backslash is one command
+	return RISKY.some((p) => p.test(joined));
+}
+
+const ANSWER_POLL_MS = 200;
+
+// The app's answer to this request, or undefined while there is none. Only the
+// two exact words count; anything else is not an answer.
+function takeAnswer(id: string): boolean | undefined {
+	const file = path.join(ANSWER_DIR, id + ".json");
+	let decision: unknown;
+	try {
+		decision = JSON.parse(fs.readFileSync(file, "utf8"))?.decision;
+	} catch {
+		return undefined;
+	}
+	fs.rmSync(file, { force: true });
+	return decision === "allow" ? true : decision === "deny" ? false : undefined;
+}
+
+// Ask in the terminal and in the app at once. The first answer wins and closes
+// the other: an app answer aborts the dialog, a terminal answer clears the
+// request from the state file. Esc, an abort or a dialog error mean no.
+async function askPermission(pi: ExtensionAPI, ctx: ExtensionContext, command: string): Promise<boolean> {
+	const sid = sessionIdOf(ctx);
+	const request = { id: randomUUID(), command };
+	const dialog = new AbortController();
+	let answer: boolean | undefined;
+	const poll = setInterval(() => {
+		answer ??= takeAnswer(request.id);
+		if (answer !== undefined) dialog.abort();
+	}, ANSWER_POLL_MS);
+	try {
+		requests.set(sid, request);
+		const signal = ctx.signal ? AbortSignal.any([ctx.signal, dialog.signal]) : dialog.signal;
+		// "No" comes first, so an Enter typed as the dialog opens is not a yes.
+		const choice = ctx.ui.select(`Risky command:\n\n  ${command}\n\nAllow it?`, ["No", "Yes"], { signal });
+		// ui_prompt_start writes this too, but not when another dialog is already open.
+		writeState(ctx, pi, "permission", "Awaiting input", { started: true, remember: false });
+		const typed = await choice;
+		const allowed = typed === undefined ? answer === true && !ctx.signal?.aborted : typed === "Yes";
+		log("info", "permission-answered", { sessionId: sid, allowed, from: typed === undefined && answer !== undefined ? "app" : "terminal" });
+		return allowed;
+	} finally {
+		clearInterval(poll);
+		requests.delete(sid);
+		takeAnswer(request.id);
+		// Another dialog is still open: keep waiting, but without this request.
+		if (prompting.has(sid)) writeState(ctx, pi, "permission", "Awaiting input", { started: true, remember: false });
+	}
+}
+
 export default function (pi: ExtensionAPI) {
-	const safe = (fn: (ctx: ExtensionContext) => void) => async (_e: unknown, ctx: ExtensionContext) => {
+	const safe = (fn: (ctx: ExtensionContext, event: unknown) => void) => async (event: unknown, ctx: ExtensionContext) => {
 		try {
-			fn(ctx);
+			fn(ctx, event);
 		} catch (e) {
 			log("warn", "handler-failed", { message: String(e) });
 		}
@@ -478,21 +585,33 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on(
 		"session_start",
-		safe((ctx) => {
+		safe((ctx, event) => {
 			// A new session voids a prior explicit Quit.
 			try {
 				fs.rmSync(QUIT_MARKER, { force: true });
 			} catch {}
 			sweepStale();
+			sweepAnswers();
 			// Seed an idle file: counts the session for launch + liveness, and
 			// clears any frozen state from a resume. started:false keeps a
-			// merely-opened session out of the dropdown until real activity.
+			// merely-opened session out of the dropdown until real activity; a
+			// /reload in the middle of a conversation is not a new opening.
 			const id = sessionIdOf(ctx);
 			const cwd = ctx.cwd || "";
 			const now = Math.floor(Date.now() / 1000);
 			let sessionName = "";
 			try {
 				sessionName = pi.getSessionName() || "";
+			} catch {}
+			try {
+				// A resumed or reloaded session already has its first prompt.
+				for (const e of ctx.sessionManager.getEntries()) {
+					const start = e.type === "message" ? promptStart(e.message) : "";
+					if (start) {
+						firstMessages.set(id, start);
+						break;
+					}
+				}
 			} catch {}
 			writeAtomic(statePath(id), {
 				state: "idle",
@@ -501,13 +620,15 @@ export default function (pi: ExtensionAPI) {
 				cwd,
 				sessionId: id,
 				sessionName,
+				firstMessage: firstMessages.get(id) ?? "",
 				term_program: process.env.TERM_PROGRAM || "",
 				terminalApp: "",
 				terminalWindowId: "",
 				terminalWorkspaceId: "",
 				pid: process.pid,
-				started: false,
+				started: (event as { reason?: string } | undefined)?.reason === "reload" && firstMessages.has(id),
 				startedAt: 0,
+				request: null,
 				ts: now,
 			});
 			ensureAppRunning();
@@ -526,6 +647,18 @@ export default function (pi: ExtensionAPI) {
 		ensureAppRunning();
 	};
 	pi.on("agent_start", safe(onRunStart));
+
+	// The first prompt arrives after the run started: show it now, not at the
+	// next tool call.
+	pi.on("message_end", async (event, ctx) => {
+		try {
+			const id = sessionIdOf(ctx);
+			const start = firstMessages.has(id) ? "" : promptStart(event.message);
+			if (!start) return;
+			firstMessages.set(id, start);
+			writeState(ctx, pi, "thinking", "Thinking…", { started: true });
+		} catch {}
+	});
 
 	// Later turns / tool round-trips: thinking, keep the turn clock.
 	pi.on(
@@ -550,6 +683,24 @@ export default function (pi: ExtensionAPI) {
 				started: true,
 			});
 		} catch {}
+	});
+
+	// Hold a risky command until the user allows it. One question at a time:
+	// parallel calls queue. Anything that goes wrong here blocks the command.
+	let asking: Promise<unknown> = Promise.resolve();
+	pi.on("tool_call", async (event, ctx) => {
+		if (event.toolName !== "bash") return undefined;
+		const command = String((event.input as { command?: unknown }).command ?? "");
+		if (!isRisky(command)) return undefined;
+		if (!ctx.hasUI) return { block: true, reason: "Risky command blocked: there is no terminal to ask in" };
+		const turn = asking.then(() => askPermission(pi, ctx, command));
+		asking = turn.catch(() => {});
+		try {
+			return (await turn) ? undefined : { block: true, reason: "The user denied this command" };
+		} catch (e) {
+			log("error", "permission-ask-failed", { message: String(e) });
+			return { block: true, reason: "Risky command blocked: asking for permission failed" };
+		}
 	});
 
 	// Blocking UI prompt (confirm/select): Pi waits on the user. Not
@@ -608,6 +759,8 @@ export default function (pi: ExtensionAPI) {
 			fs.rmSync(statePath(id), { force: true });
 			lastCtx.delete(id);
 			lastGood.delete(id);
+			prompting.delete(id);
+			firstMessages.delete(id);
 			stopBeatIfIdle();
 		} catch {}
 	});

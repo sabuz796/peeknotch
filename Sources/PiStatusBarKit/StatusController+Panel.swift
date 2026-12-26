@@ -72,7 +72,7 @@ extension StatusController {
     }
 
     // Sessions that need the user come first, then work, then idle; ties by
-    // recency. The bot state is the menu bar's, so a row shows the same bot.
+    // recency.
     static func panelRows(_ sessions: [Session], finishedAt: [String: Double] = [:],
                           now: Double) -> [MenuPanelViewController.SessionRow] {
         sessions.filter { $0.started }.map { s in
@@ -83,8 +83,11 @@ extension StatusController {
             return pa == pb ? a.0.ts > b.0.ts : pa > pb
         }.map { s, r in
             let bot = SessionReading.botState(of: r.effective)
-            return (bot, r.name, r.sub, r.elapsed, s.id, focusHint(s),
-                    SessionReading.badge(bot, finishedAt: finishedAt[s.id], now: now))
+            // A row named by its first prompt says which project it is in.
+            let project = r.name == SessionReading.shortName(s) ? "" : s.project
+            return (bot, r.name, SessionReading.joined([project, r.sub], separator: " · "), r.elapsed, s.id, focusHint(s),
+                    SessionReading.badge(bot, finishedAt: finishedAt[s.id], now: now),
+                    SessionReading.orbState(of: r.effective, label: s.label))
         }
     }
 
@@ -112,6 +115,9 @@ extension StatusController {
         case "hideWhenIdle":
             hideWhenIdle.toggle()
             on = hideWhenIdle
+        case "notchBar":
+            notch.setOn(!notch.isOn)
+            on = notch.isOn
         case "permissionSound":
             cues.permissionEnabled.toggle()
             on = cues.permissionEnabled
@@ -140,6 +146,7 @@ extension StatusController {
         default: break
         }
         evaluate()
+        refreshNotch()
     }
 
     // App-level keyboard paths, usable once the app is active (after a click
@@ -180,10 +187,37 @@ extension StatusController {
     func teardown() {
         // Take the bot off the Touch Bar on the way out, not just with the process.
         touchBar.setOn(false)
+        notch.setOn(false)
         stopKeyMonitor()
         stopOutsideClickMonitor()
     }
-    // Focus the session's terminal. A pane id (cmux, tmux) is exact: it runs
+
+    // The notch bar: who is asking, every session, and how many are working.
+    func refreshNotch() {
+        guard notch.isOn else { return }
+        let now = Date().timeIntervalSince1970
+        answered = answered.filter { now - $0.value < NotchRules.answerGrace }
+        notch.update(rows: panelSessions(), asks: NotchRules.pending(Array(sessions.values), answered: Set(answered.keys), now: now))
+    }
+
+    // Allow or Deny was clicked. The extension collects the answer and closes
+    // the terminal's question; until then the request is hidden here.
+    func answer(_ ask: NotchRules.Ask, allow: Bool) {
+        guard writePermissionAnswer(id: ask.id, allow: allow) else {
+            logEvent(level: "error", source: "app", event: "permission-answer-failed")
+            return
+        }
+        answered[ask.id] = Date().timeIntervalSince1970
+        refreshNotch()
+    }
+
+    func focusSession(id: String) {
+        guard let s = sessions[id] else { return }
+        focusSession(id: s.id, app: s.terminalApp, pane: s.terminalWindowId,
+                     workspace: s.terminalWorkspaceId, termProgram: s.termProgram)
+    }
+
+    // Focus the session's terminal. A pane id (cmux, tmux, Rex) is exact: it runs
     // the multiplexer's own focus command for that pane. Without one the only
     // reachable target is the terminal app itself, raised to the front —
     // best effort, still far better than a dead row.
@@ -202,6 +236,10 @@ extension StatusController {
             case "tmux":
                 failed = Self.runCLILogged(["tmux", "select-window", "-t", pane]) != 0
                 if !failed { _ = Self.runCLI(["tmux", "select-pane", "-t", pane]) }
+            case "Rex":
+                _ = Self.runCLI(["open", "-a", "Rex"])
+                guard let command = rexFocusCommand(pane) else { return }
+                failed = Self.runCLILogged(command) != 0
             default:
                 return
             }

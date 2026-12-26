@@ -81,6 +81,18 @@ enum SessionReading {
         }
     }
 
+    // The orb on a session's row: finer than the bot, it tells thinking from
+    // running a tool, and looking things up from changing them. The labels are
+    // the extension's (TOOL_LABELS); an unknown one is just work.
+    static func orbState(of eff: String, label: String) -> OrbState {
+        switch eff {
+        case "permission": return .waiting
+        case "thinking": return .reasoning
+        case "tool": return ["Reading", "Searching", "Browsing files"].contains(label) ? .searching : .working
+        default: return .idle
+        }
+    }
+
     // What a working session is doing: the tool's own label, or while Pi
     // thinks, a spinner word from SpinnerWords.swift. The run's start clock is
     // in the seed, so one run keeps its word and the next run gets a new one.
@@ -133,6 +145,11 @@ enum SessionReading {
         }
     }
 
+    // A name that reads well inside a sentence: never the first prompt.
+    static func shortName(_ s: Session) -> String {
+        !s.sessionName.isEmpty ? s.sessionName : (s.project.isEmpty ? "session" : s.project)
+    }
+
     // Sonoma-style state parts: glyph + name + one-line status text, with the
     // working clock kept apart so the panel can align it on its own. Color is
     // the one reading kept out of here: it is AppKit, not meaning, so the
@@ -140,9 +157,8 @@ enum SessionReading {
     private static func parts(_ s: Session, effective: String,
                               now: Double) -> (glyph: String, name: String, sub: String, elapsed: String) {
         // Pi's own session name is what distinguishes two sessions in the
-        // same project; fall back to the project folder when it is empty.
-        let name = !s.sessionName.isEmpty ? s.sessionName
-                   : (s.project.isEmpty ? "session" : s.project)
+        // same project, then the first prompt, as in Pi's own session list.
+        let name = s.sessionName.isEmpty && !s.firstMessage.isEmpty ? s.firstMessage : shortName(s)
         switch effective {
         case "permission":
             return ("●", name, "Awaiting input", "")

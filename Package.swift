@@ -17,6 +17,6 @@ let package = Package(
         // The path is lowercase to match the folder that already holds the
         // Node tests; macOS would not notice, a case-sensitive checkout would.
         .testTarget(name: "PiStatusBarKitTests", dependencies: ["PiStatusBarKit"],
-                    path: "tests", exclude: ["extension.test.mjs", "fixtures"]),
+                    path: "tests", exclude: ["extension.test.mjs", "permission.test.mjs", "fixtures"]),
     ]
 )

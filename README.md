@@ -20,8 +20,9 @@ finished. No window to open. No dock icon. Nothing to keep in the foreground.
 | Where | What it shows |
 |---|---|
 | The menu bar | A small bot (a ball with two eyes) that is busy while Pi thinks or runs a tool, hops while Pi waits for your approval, and cheers when a turn ends, plus the current step and a timer (`Editing  1m 1s`) |
-| The panel, **Now** (click the bot) | Your live sessions, the ones waiting for you first, and today's tokens and cost |
+| The panel, **Now** (click the bot) | Your live sessions, each with a small orb whose motion shows what it is doing, the ones waiting for you first, and today's tokens and cost |
 | The panel, **Dashboard** | Tokens for a time range, cost, sessions, active days, tokens per day, and a ranking of models, projects, languages or tools |
+| The notch bar (top centre, with or without a real notch) | The bot and how many sessions are working. Hover to see every session; it opens by itself with **Allow** and **Deny** when Pi wants to run a risky command |
 | The Touch Bar (MacBook Pro with a Touch Bar) | The same bot in the Control Strip. Tap it to open a bar with the current session's status; tap that to jump to the session |
 | The **⋯** menu in the panel | The timer, text, Touch Bar and sound settings, Report a Bug, About and Quit |
 
@@ -130,6 +131,7 @@ The **⋯** button opens a menu with the settings and app actions:
 - **Menu Bar: Show Activity Text** and **Show Timer**: turn the label and the timer next to the bot
   on or off. **Hide When Idle** (on by default) takes the bot out of the menu bar after 5 minutes
   with nothing happening; turn it off to keep the bot there while any Pi session is open.
+  **Show Notch Bar** (on by default) shows or hides the bar at the top centre of the screen.
 - **Touch Bar** (only on a Mac with a Touch Bar): **Show in Touch Bar** puts the bot in the Control
   Strip or takes it away (on by default). **Show Activity Text** and **Show Timer** choose what the
   open bar shows next to the bot, separately from the menu bar.
@@ -142,7 +144,23 @@ The **⋯** button opens a menu with the settings and app actions:
 The panel never takes the keyboard, so the app you are typing in keeps the focus. Click anywhere
 outside to dismiss it. Once you have clicked inside it, ⌘D opens the Dashboard, Esc closes it and ⌘Q quits.
 
-**Clicking a session** brings its terminal to the front, so you can go answer whatever Pi is asking. This works for known terminals: Terminal, iTerm, Warp, Visual Studio Code, Ghostty, Alacritty, WezTerm and Hyper. A session in another terminal shows no click target and you raise that window yourself, so a name from a session file can never launch an arbitrary app.
+**Clicking a session** brings its terminal to the front, so you can go answer whatever Pi is asking. This works for known terminals: Terminal, iTerm, Warp, Visual Studio Code, Ghostty, Alacritty, WezTerm, Hyper and Rex. In Rex, tmux and cmux it goes to the exact pane. A session in another terminal shows no click target and you raise that window yourself, so a name from a session file can never launch an arbitrary app.
+
+**The notch bar.** A black bar at the top centre of the screen: around the notch on a Mac that has one,
+the same shape in its place on a Mac that does not. It shows the bot and the number of working sessions.
+Move the mouse over it to see every session, and click one to jump to its terminal. On a Mac without a
+notch it covers the middle of the menu bar, which can hide menus of an app that has many.
+
+**Risky commands.** Pi asks before it runs a recursive `rm`, `sudo`, or `chmod`/`chown` with `777`. The
+question appears in the terminal and in the notch bar at once, with the full command. Answer in either
+place; the other one closes. Esc in the terminal means no. Good to know:
+
+- Clicks in the notch bar count only half a second after a question appears, so a click meant for
+  something else is not a yes.
+- Where Pi has no terminal to ask in, such as `pi -p` or a background subagent, these commands are blocked.
+- It matches the text of the command, so it catches accidents. It is not a sandbox: a script can still
+  do anything your account can.
+- Questions from other Pi extensions make the bot hop as before, but are answered in the terminal.
 
 **The Touch Bar.** On a MacBook Pro with a Touch Bar, the bot also sits in the Control Strip at the
 right end of the bar, moving exactly like the one in the menu bar. Tap it to open a full-width bar
@@ -189,6 +207,9 @@ Two small programs, talking through files. No server, no network, no ports.
    tool running, a prompt waiting for you, a turn finishing) and writes one JSON file per session.
 2. **The app** (`Sources/`) reads that folder, works out which session matters most (waiting for you
    beats working beats idle) and draws the icon.
+
+A risky command goes the other way too: the extension puts the request in the session's file and waits,
+and the app writes your answer to `~/.pi/statusbar/answers.d/<request id>.json`.
 
 Because the state lives in files, a crash leaves the data intact, several sessions can be watched at
 once, and there is nothing to install on a server or keep in sync. The state folder is private to
@@ -258,15 +279,17 @@ land untested.
 | `Sources/PiStatusBarKit/SessionRules.swift` | The rules for what counts as alive, stale or finished |
 | `Sources/PiStatusBarKit/SessionReading.swift` | What one session means: effective state, glyphs, labels, cues, lead selection |
 | `Sources/PiStatusBarKit/SpinnerWords.swift` | The words shown while Pi thinks, one per line; edit the list to change them |
-| `Sources/PiStatusBarKit/Bot/` | The menu bar bot: its motion (`BotEngine`), its shape (`BotShape`) and the view (`BotView`) |
+| `Sources/PiStatusBarKit/Bot/` | The menu bar bot: its motion (`BotEngine`), its shape (`BotShape`) and the view (`BotView`); `AnimatedView` stops any mark nobody can see |
+| `Sources/PiStatusBarKit/Orbs/` | The orb on each session row: `OrbCore` is Thinking Orbs, unchanged, and `OrbView` draws it |
+| `Sources/PiStatusBarKit/Notch/` | The notch bar: its rules (`NotchRules`), its window (`NotchController`) and its contents (`NotchView`) |
 | `Sources/PiStatusBarKit/TouchBar.swift` | The Touch Bar bot: the private Control Strip calls, the hardware check, the bar it opens |
 | `Sources/PiStatusBarKit/MenuPanel.swift` | The panel: the Now/Dashboard switch, session rows, the ⋯ menu |
 | `Sources/PiStatusBarKit/Sounds.swift` | The two notification sounds and when they fire |
 | `Sources/PiStatusBarKit/Log.swift` | The JSONL log the app and the extension share |
 | `Sources/PiStatusBarKit/Dashboard/` | The Dashboard: scanning, storing and drawing the numbers (`StatsView.swift`) |
-| `extensions/pi-statusbar.ts` | The Pi extension that writes the session files |
+| `extensions/pi-statusbar.ts` | The Pi extension that writes the session files and holds risky commands |
 | `tools/AppIcon/main.swift` | Renders `images/app-icon.svg` into an `.iconset`; `build.sh` makes the `.icns` |
-| `tests/` | The package tests, their session fixtures and the extension state machine |
+| `tests/` | The package tests, their session fixtures, the extension state machine and the permission gate |
 | `scripts/check.sh` | The checks CI runs: build, tests, typecheck, schema/docs checks |
 | `.githooks/pre-commit` | Staged whitespace and shell syntax check |
 | `CODING_STANDARDS.md` | Review rules for this repo |
@@ -296,6 +319,9 @@ Issues and pull requests are welcome. CI runs `./scripts/check.sh`; run it befor
 
 The bot's behaviour is modelled on [Grok Bot](https://grokbot.yin.wiki/) (MIT). The keyframes,
 timings and shape are our own.
+
+The orbs on the session rows are [Thinking Orbs](https://www.thinkingorbs.com/) by
+[Yogesh](https://github.com/yogesharc/thinking-orbs) (MIT, [license](licenses/thinking-orbs.txt)).
 
 The Touch Bar bot uses the approach of
 [touchbar-claude](https://github.com/nokzon/touchbar-claude) by

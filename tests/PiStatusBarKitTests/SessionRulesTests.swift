@@ -156,6 +156,15 @@ final class SessionRulesTests: XCTestCase {
         XCTAssertEqual(terminalAppName("alacritty"), "Alacritty")
         XCTAssertEqual(terminalAppName("WezTerm"), "WezTerm")
         XCTAssertEqual(terminalAppName("Hyper"), "Hyper")
+        XCTAssertEqual(terminalAppName("rex"), "Rex")
+    }
+
+    func testRexFocusTakesOnlyAFullBlockId() {
+        XCTAssertEqual(rexFocusCommand("block:01a2-ff").map { Array($0.dropFirst()) },
+                       ["focus", "--autostart=false", "-s", "block:01a2-ff", "block:01a2-ff"])
+        XCTAssertNil(rexFocusCommand("--server=ssh://example.test"), "a pane must never read as an option")
+        XCTAssertNil(rexFocusCommand("left"), "a direction is not a pane")
+        XCTAssertNil(rexFocusCommand("block:01a2 --wrap"))
     }
 
     func testUnknownTermProgramNamesNoApp() {

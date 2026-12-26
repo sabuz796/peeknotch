@@ -1,0 +1,135 @@
+import Cocoa
+
+// The black bar at the top centre of the screen, around the notch or in its
+// place. Closed it shows the bot and how many sessions are working; the mouse
+// opens it on every session, and a risky command opens it by itself. It never
+// takes the keyboard: the terminal keeps it, and the same question is there.
+final class NotchController: NSObject {
+    private lazy var panel = makePanel()
+    private lazy var content = NotchView()
+    private(set) var isOn = false
+    private(set) var isHovered = false
+    private(set) var ask: NotchRules.Ask?
+    private var shownAt: TimeInterval = 0
+    private var target: NSRect = .zero
+
+    var answered: (NotchRules.Ask, Bool) -> Void = { _, _ in }
+    var focusRequested: (String) -> Void = { _ in }
+    var clock: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+
+    var isOpen: Bool { isHovered || ask != nil }
+    var view: NotchView { content }
+
+    func setOn(_ on: Bool) {
+        guard on != isOn else { return }
+        isOn = on
+        if on {
+            content.hoverChanged = { [weak self] inside in self?.mouse(inside: inside) }
+            content.answerClicked = { [weak self] allow in self?.clicked(allow: allow) }
+            content.list.focusRequested = { [weak self] id in
+                self?.focusRequested(id)
+                self?.setHovered(false)
+            }
+            layout(animated: false)
+            panel.orderFrontRegardless()
+        } else {
+            isHovered = false
+            ask = nil
+            panel.orderOut(nil)
+        }
+    }
+
+    func showLead(_ bot: BotState, badge: BotBadge?) {
+        guard isOn else { return }
+        content.mark.show(bot)
+        content.mark.badge = badge
+    }
+
+    func update(rows: [MenuPanelViewController.SessionRow], asks: [NotchRules.Ask]) {
+        guard isOn else { return }
+        let next = NotchRules.current(shown: ask?.id, asks: asks)
+        if next?.id != ask?.id { shownAt = clock() }
+        ask = next
+        content.show(ask, waiting: asks.count)
+        content.show(rows)
+        // An exit can be missed while the bar changes size under the mouse.
+        // The top row of pixels reports a point on the edge, hence the margin.
+        if isHovered, panel.isVisible, !panel.frame.insetBy(dx: -2, dy: -2).contains(NSEvent.mouseLocation) { isHovered = false }
+        layout(animated: true)
+    }
+
+    private func clicked(allow: Bool) {
+        guard let ask, NotchRules.acceptsClick(shownAt: shownAt, now: clock()) else { return }
+        answered(ask, allow)
+    }
+
+    // MARK: hover
+
+    // Leaving waits a moment, so brushing past the edge does not close it.
+    private func mouse(inside: Bool) {
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(leave), object: nil)
+        if inside { setHovered(true) } else { perform(#selector(leave), with: nil, afterDelay: 0.25) }
+    }
+    @objc private func leave() { setHovered(false) }
+
+    func setHovered(_ hovered: Bool) {
+        guard isOn, hovered != isHovered else { return }
+        isHovered = hovered
+        layout(animated: true)
+    }
+
+    // MARK: window
+
+    // The screen with a notch, else the one with the menu bar. Read on every
+    // tick, so plugging in a display moves the bar without an observer.
+    private func layout(animated: Bool) {
+        guard let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.screens.first else { return }
+        var bar: CGFloat = 0, notch: CGFloat = 0
+        if let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
+            bar = screen.safeAreaInsets.top
+            notch = screen.frame.width - left.width - right.width
+        }
+        // In place of a notch it only has to hold the bot, whatever the menu bar's height.
+        if notch == 0 { bar = NotchRules.capsuleHeight }
+        content.setOpen(isOpen, listShown: isHovered, barHeight: bar)
+        // Over a full-screen app only while there is a question to answer.
+        let spaces: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        let wanted = ask == nil ? spaces : spaces.union(.fullScreenAuxiliary)
+        if panel.collectionBehavior != wanted { panel.collectionBehavior = wanted }
+
+        let frame = NotchRules.frame(screen: screen.frame, barHeight: bar, notchWidth: notch,
+                                     hasCount: !content.count.stringValue.isEmpty,
+                                     openHeight: isOpen ? content.openHeight : nil)
+        guard frame != target else { return }
+        target = frame
+        if animated, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            NSAnimationContext.runAnimationGroup { c in
+                c.duration = 0.25
+                c.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.3, 1)
+                panel.animator().setFrame(frame, display: true)
+            }
+        } else {
+            panel.setFrame(frame, display: true)
+        }
+    }
+
+    private func makePanel() -> NSPanel {
+        let p = NotchPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        p.level = .statusBar
+        p.backgroundColor = .clear
+        p.isOpaque = false
+        p.hasShadow = false
+        p.hidesOnDeactivate = false
+        p.isReleasedWhenClosed = false
+        // Black like the notch in light and dark, so its text is always light.
+        p.appearance = NSAppearance(named: .darkAqua)
+        p.contentView = content
+        return p
+    }
+}
+
+// AppKit moves windows out from under the menu bar; this one belongs there.
+private final class NotchPanel: NSPanel {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+    override var canBecomeKey: Bool { false }
+}

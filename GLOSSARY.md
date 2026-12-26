@@ -17,16 +17,24 @@ The one session the menu bar item shows when several are live, picked by the rea
 _Avoid_: top session, current session, priority session
 
 **Bot**:
-The animated mark that stands for a session: in the menu bar for the lead session, on the Touch Bar, and on each row of the Now view. Drawn from a bot state, never from the session state directly.
+The animated mark that stands for the lead session: in the menu bar, on the Touch Bar, and on the notch bar. Drawn from a bot state, never from the session state directly.
 _Avoid_: icon, π, mascot
 
 **Bot state**:
 What the bot plays: working (thinking or tool), waiting (permission), idle (everything else), and done, the one happy hop owed to a finished turn's cue rather than to any session state. Mapped from the effective state in one place, the SessionReading module.
 _Avoid_: mode, status, animation
 
+**Orb**:
+The ball of moving dots on a session's row, in the Now view and the notch bar. Its motion tells thinking, running a tool, looking things up, waiting and idle apart. Mapped from the effective state and the label in the SessionReading module.
+_Avoid_: spinner, loader, dot
+
 **Badge**:
-The coloured mark on the bot's top-right corner: a red ! while the bot is waiting, a green tick for a few seconds after a session's done cue. Decided in the SessionReading module; waiting outranks a recent finish.
+The coloured mark on the top-right corner of a bot or an orb: a red ! while its session is waiting, a green tick for a few seconds after a session's done cue. Decided in the SessionReading module; waiting outranks a recent finish.
 _Avoid_: dot, indicator, notification
+
+**Notch bar**:
+The black bar at the top centre of the screen, around the notch or in its place. Closed, it shows the bot and the working count; open, every session and the question of a permission request.
+_Avoid_: island, overlay, popup
 
 **Now view**:
 The panel view of the live sessions, one row each, waiting first, then working, then idle, ties by recency, with today's totals beneath.
@@ -45,6 +53,14 @@ _Avoid_: last state, previous state, before-state
 **State file**:
 One JSON file in `~/.pi/statusbar/state.d/`, one per session, written atomically by the extension and read by the app. The only inter-process medium. Named by the session id.
 _Avoid_: session file, state.d file
+
+**Permission request**:
+A risky command held until the user answers, carried in the state file as `request` with its own id. Asked in the terminal and the notch bar at once; the first answer wins.
+_Avoid_: approval, prompt
+
+**Answer file**:
+The app's allow or deny for one permission request, in `answers.d/`, named by the request id. Collected and deleted by the extension.
+_Avoid_: response, reply file
 
 **State directory**:
 The 0700 folder `~/.pi/statusbar` and its `state.d/`, the keeper of state files, the log, markers and the dashboard cache. Private to the user's account.

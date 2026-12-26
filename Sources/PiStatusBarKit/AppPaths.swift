@@ -4,6 +4,8 @@ import Cocoa
 let stateRootDir = (NSHomeDirectory() as NSString).appendingPathComponent(".pi/statusbar")
 let stateDir = (stateRootDir as NSString).appendingPathComponent("state.d")
 let appPidPath = (stateRootDir as NSString).appendingPathComponent("app.pid")
+// The app's answers to permission requests, one file per request id.
+let answerDir = (stateRootDir as NSString).appendingPathComponent("answers.d")
 let quitIntentPath = (stateRootDir as NSString).appendingPathComponent("quit-intent")
 let sessionRootDir = (NSHomeDirectory() as NSString).appendingPathComponent(".pi/agent/sessions")
 let dashboardCachePath = (stateRootDir as NSString).appendingPathComponent("dashboard-cache.json")

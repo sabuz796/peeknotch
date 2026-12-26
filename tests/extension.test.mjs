@@ -66,7 +66,7 @@ test("pi-statusbar extension state machine", async (t) => {
 	});
 
 	const extensionPath = fileURLToPath(new URL("../extensions/pi-statusbar.ts", import.meta.url));
-	const { default: register, paneFromTmux, paneFromCmux } = await import(extensionPath);
+	const { default: register, paneFromTmux, paneFromCmux, paneFromRex, promptStart } = await import(extensionPath);
 
 	const handlers = {};
 	const pi = {
@@ -81,7 +81,7 @@ test("pi-statusbar extension state machine", async (t) => {
 	const stateFile = path.join(statusDir, "state.d", "sess-1.json");
 	const readState = () => JSON.parse(fs.readFileSync(stateFile, "utf8"));
 	const stateDirPath = path.join(statusDir, "state.d");
-	const TOTAL = 35;
+	const TOTAL = 44;
 	const done = [];
 
 	function step(name, fn) {
@@ -275,8 +275,12 @@ test("pi-statusbar extension state machine", async (t) => {
 		fs.chmodSync(path.join(binDir, "tmux"), 0o755);
 		const ctx2 = { cwd: "/tmp/second", sessionManager: { getSessionId: () => "sess-2" } };
 		await handlers.session_start(undefined, ctx2);
-		await new Promise((resolve) => setTimeout(resolve, 500));
-		const seeded = JSON.parse(fs.readFileSync(path.join(statusDir, "state.d", "sess-2.json"), "utf8"));
+		// Wait for the result, not a fixed time: a busy machine starts the fakes slowly.
+		let seeded;
+		for (let i = 0; i < 200 && !seeded?.terminalApp; i++) {
+			await new Promise((resolve) => setTimeout(resolve, 50));
+			seeded = JSON.parse(fs.readFileSync(path.join(statusDir, "state.d", "sess-2.json"), "utf8"));
+		}
 		step("O startup detection writes the pane", () => {
 			assert.strictEqual(seeded.terminalApp, "tmux");
 			assert.strictEqual(seeded.terminalWindowId, "%9");
@@ -285,6 +289,37 @@ test("pi-statusbar extension state machine", async (t) => {
 			assert.strictEqual(seeded.state, "idle");
 			assert.strictEqual(seeded.started, false);
 		});
+
+		// P. The first prompt names an unnamed session, and only the first.
+		const read2 = () => JSON.parse(fs.readFileSync(path.join(statusDir, "state.d", "sess-2.json"), "utf8"));
+		await handlers.message_end({ message: { role: "user", content: [{ type: "text", text: "fix\n the login" }] } }, ctx2);
+		step("P the first prompt is written at once", () => assert.strictEqual(read2().firstMessage, "fix the login"));
+		await handlers.message_end({ message: { role: "user", content: "now the logout" } }, ctx2);
+		await handlers.agent_settled({ aborted: false }, ctx2);
+		step("P a later prompt does not replace it", () => assert.strictEqual(read2().firstMessage, "fix the login"));
+		const ctx3 = { cwd: "/tmp/third", sessionManager: { getSessionId: () => "sess-3", getEntries: () => [
+			{ type: "message", message: { role: "assistant", content: "hello" } },
+			{ type: "message", message: { role: "user", content: "resumed work" } },
+			{ type: "message", message: { role: "user", content: "more" } }] } };
+		await handlers.session_start(undefined, ctx3);
+		step("P a resumed session has its first prompt from the start", () =>
+			assert.strictEqual(JSON.parse(fs.readFileSync(path.join(statusDir, "state.d", "sess-3.json"), "utf8")).firstMessage,
+				"resumed work"));
+		const started3 = () => JSON.parse(fs.readFileSync(path.join(statusDir, "state.d", "sess-3.json"), "utf8")).started;
+		step("P a resumed session stays out of the list until it is used", () => assert.strictEqual(started3(), false));
+		await handlers.session_start({ reason: "reload" }, ctx3);
+		step("P /reload keeps a session with a conversation in the list", () => assert.strictEqual(started3(), true));
+		step("P an expanded skill reads as it was typed", () =>
+			assert.strictEqual(promptStart({ role: "user",
+				content: '<skill name="rex" location="/x">\nlong body\n</skill>\n\nopen a tab' }), "/skill:rex open a tab"));
+		step("P a long prompt is cut to 80 characters", () =>
+			assert.strictEqual(promptStart({ role: "user", content: "🙂".repeat(100) }), "🙂".repeat(80)));
+
+		// Q. Rex names its pane in the environment.
+		step("Q a Rex pane is read from the environment", () =>
+			assert.deepStrictEqual(paneFromRex({ TERM_PROGRAM: "rex", REX_BLOCK: "block:1" }), { app: "Rex", paneId: "block:1" }));
+		step("Q an inherited REX_BLOCK in another terminal is ignored", () =>
+			assert.strictEqual(paneFromRex({ TERM_PROGRAM: "vscode", REX_BLOCK: "block:1" }), null));
 	} finally {
 		const failed = done.length !== TOTAL;
 		console.log(

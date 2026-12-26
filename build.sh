@@ -64,6 +64,9 @@ PLIST
 mkdir -p "$APP/Contents/Resources"
 cp extensions/pi-statusbar.ts "$APP/Contents/Resources/pi-statusbar.ts"
 
+# The notice the Thinking Orbs license asks every copy to carry.
+cp licenses/thinking-orbs.txt "$APP/Contents/Resources/"
+
 # Real language marks. Vector SVG, loaded straight by AppKit, no conversion step.
 mkdir -p "$APP/Contents/Resources/languages"
 cp images/languages/*.svg "$APP/Contents/Resources/languages/"
