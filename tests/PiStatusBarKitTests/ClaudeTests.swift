@@ -26,6 +26,8 @@ final class ClaudeTests: XCTestCase {
         XCTAssertEqual(s.ts, 1_700_000_000.5)
         XCTAssertEqual(s.source, .claudeCLI)
         XCTAssertEqual(Session(claude: file("waiting"), id: "1")?.state, "permission")
+        XCTAssertEqual(Session(claude: file("waiting"), id: "1")?.label, "Awaiting input", "the text beside the menu bar bot")
+        XCTAssertEqual(Session(claude: file("busy"), id: "1")?.label, "")
         XCTAssertEqual(Session(claude: file("idle"), id: "1")?.state, "done", "so finishing work earns the green tick")
         XCTAssertEqual(Session(claude: file("something new"), id: "1")?.state, "done")
         let unused = Session(claude: file("idle", prompted: false), id: "1")
@@ -139,7 +141,64 @@ final class ClaudeTests: XCTestCase {
         XCTAssertEqual(told, [[.session]], "the next answer does not tell it again")
     }
 
+    func testAResetThatIsNotConfirmedIsAskedForLessAndLess() {
+        let usage = ClaudeUsage()
+        var asked = 0, reply: Data?
+        usage.ask = { asked += 1; $0(reply) }
+        let reset = 1_798_335_600.0 // 01:40
+        reply = answer(#"[{"kind":"session","percent":90,"resets_at":"2026-12-27T01:40:00Z"}]"#)
+        usage.tick(now: reset - 10, watched: false)
+        reply = nil // signed out
+        for s in stride(from: 0.0, through: 3600, by: 10) { usage.tick(now: reset + 10 + s, watched: false) }
+        XCTAssertEqual(asked, 17, "the first, 5 quick ones, then one every 5 minutes")
+        reply = answer(#"[{"kind":"session","percent":1,"resets_at":"2026-12-27T06:40:00Z"}]"#)
+        usage.tick(now: reset + 4000, watched: false)
+        usage.tick(now: reset + 4300, watched: false)
+        XCTAssertEqual(asked, 19)
+        usage.tick(now: reset + 18010, watched: false)
+        usage.tick(now: reset + 18040, watched: false)
+        XCTAssertEqual(asked, 21, "quick again for the next reset")
+    }
+
+    func testAnAnswerAfterLimitsWereTurnedOffIsNotTaken() {
+        let usage = ClaudeUsage()
+        var replies: [(Data?) -> Void] = [], told = 0
+        usage.ask = { replies.append($0) }
+        usage.wasReset = { _ in told += 1 }
+        let one = answer(#"[{"kind":"session","percent":90,"resets_at":"2026-12-27T01:40:00Z"}]"#)
+        usage.tick(now: 1000, watched: false)
+        usage.forget()
+        replies[0](one)
+        XCTAssertEqual(usage.limits, [])
+        XCTAssertEqual(told, 0)
+        usage.tick(now: 1001, watched: false)
+        XCTAssertEqual(replies.count, 2, "turned on again: asked at once")
+        replies[1](one)
+        XCTAssertEqual(usage.limits.map(\.percent), [90])
+    }
+
+    func testClaudeIsLookedForWhereNodeManagersPutIt() throws {
+        let home = NSTemporaryDirectory() + "claude-home-" + UUID().uuidString
+        defer { try? FileManager.default.removeItem(atPath: home) }
+        for v in ["v9.1.0", "v22.4.0"] {
+            try FileManager.default.createDirectory(atPath: home + "/.nvm/versions/node/" + v, withIntermediateDirectories: true)
+        }
+        XCTAssertEqual(ClaudeUsage.folders(home: home), [
+            home + "/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", home + "/.claude/local", home + "/.volta/bin",
+            home + "/.bun/bin", home + "/.npm-global/bin", home + "/.nvm/versions/node/v22.4.0/bin", home + "/.nvm/versions/node/v9.1.0/bin"])
+        XCTAssertEqual(ClaudeUsage.folders(home: "/nowhere").count, 7)
+    }
+
     // MARK: on screen
+
+    func testTheSignFallsWithoutPaperAndOverFullScreenApps() throws {
+        Confetti.fall(title: "Your weekly limit just reset", paper: false)
+        let w = try XCTUnwrap(Confetti.window)
+        defer { w.orderOut(nil) }
+        XCTAssertEqual(w.contentView?.subviews.first?.subviews.compactMap { ($0 as? NSTextField)?.stringValue }, ["Your weekly limit just reset"])
+        XCTAssertEqual(w.contentView?.layer?.sublayers?.contains { $0 is CAEmitterLayer } ?? false, false)
+        XCTAssertTrue(w.collectionBehavior.contains(.fullScreenAuxiliary))
+    }
 
     private func bar() -> NotchController {
         let bar = NotchController()
@@ -172,10 +231,12 @@ final class ClaudeTests: XCTestCase {
         bar.tell(title: "Your 5-hour limit just reset", text: "x")
         XCTAssertTrue(bar.isOpen)
         XCTAssertFalse(bar.view.news.isHidden)
+        XCTAssertEqual(bar.view.window?.collectionBehavior.contains(.fullScreenAuxiliary), true, "also over a full-screen app")
         bar.update(rows: [], asks: [])
         XCTAssertTrue(bar.isOpen, "a tick leaves it open")
         bar.view.dismiss.performClick(nil)
         XCTAssertFalse(bar.isOpen)
+        XCTAssertEqual(bar.view.window?.collectionBehavior.contains(.fullScreenAuxiliary), false)
         bar.tell(title: "x", text: "x")
         bar.update(rows: [], asks: [.init(id: "a", session: "s", command: "sudo x")])
         XCTAssertTrue(bar.view.news.isHidden)

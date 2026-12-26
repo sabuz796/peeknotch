@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 final class DashboardStore {
     // shortcut: a pass stops after this many full reads so a burst of cold
@@ -18,6 +19,8 @@ final class DashboardStore {
     private var range: StatsRange = .all
     private var shown: Agent?
     private var agents: Set<Agent> = [.pi]
+    private var partial = false // stop() cut a pass short: the next one reads the rest at once
+    private let stopping = OSAllocatedUnfairLock(initialState: false)
     private var lastSave = Date.distantPast
     private var refreshPending = false // main thread only
     // Main thread only. Completions that arrive during a pass are queued
@@ -60,6 +63,7 @@ final class DashboardStore {
         cursors = cache.cursors
         contributions = cache.contributions
         archive = cache.archive
+        partial = cache.partial ?? false
         lastPassSnapshot = cache.snapshot
         DispatchQueue.main.async { [weak self] in self?.snapshot = cache.snapshot }
     }
@@ -83,23 +87,32 @@ final class DashboardStore {
     }
 
     // Rebuilt from the day buckets already in memory, so switching range never
-    // touches the transcripts.
-    func setRange(_ range: StatsRange) { change { $0.range = range } }
+    // touches the transcripts. `done` gets the snapshot with the change in it; a
+    // refresh could join a pass that began before.
+    func setRange(_ range: StatsRange, done: @escaping (DashboardSnapshot) -> Void = { _ in }) {
+        change({ $0.range = range }, done: done)
+    }
     // nil shows every followed agent together.
-    func setShown(_ agent: Agent?) { change { $0.shown = agent } }
+    func setShown(_ agent: Agent?, done: @escaping (DashboardSnapshot) -> Void = { _ in }) {
+        change({ $0.shown = agent }, done: done)
+    }
     // An agent that is turned off is neither read nor counted. Its totals stay.
-    func setAgents(_ agents: Set<Agent>) { change { $0.agents = agents } }
+    func setAgents(_ agents: Set<Agent>) { change({ $0.agents = agents }) }
 
-    private func change(_ apply: @escaping (DashboardStore) -> Void) {
+    private func change(_ apply: @escaping (DashboardStore) -> Void, done: @escaping (DashboardSnapshot) -> Void = { _ in }) {
         queue.async { [weak self] in
             guard let self else { return }
             let before = (self.range, self.shown, self.agents)
             apply(self)
-            guard before != (self.range, self.shown, self.agents) else { return }
-            self.rebuild()
-            self.dirty = true
+            if before != (self.range, self.shown, self.agents) {
+                self.rebuild()
+                self.dirty = true
+            }
             let published = self.lastPassSnapshot
-            DispatchQueue.main.async { self.snapshot = published }
+            DispatchQueue.main.async {
+                self.snapshot = published
+                done(published)
+            }
         }
     }
 
@@ -107,8 +120,12 @@ final class DashboardStore {
         lastPassSnapshot = buildSnapshot(allContributions, range: range, agents: agents, shown: shown)
     }
 
+    // The app is quitting: a pass under way ends at its next file, and what it
+    // read is kept.
     func stop() {
+        stopping.withLock { $0 = true }
         queue.sync { self.save(force: true) }
+        stopping.withLock { $0 = false }
     }
 
     // MARK: test-only surface
@@ -120,16 +137,18 @@ final class DashboardStore {
     func runPassNow() { queue.sync { runPass() } }
 
     func runPass() {
+        let catchUp = partial
+        partial = false
         for scanner in scanners {
             scanner.resetByteCounter()
-            if agents.contains(scanner.agent) { read(scanner) }
+            if agents.contains(scanner.agent) { read(scanner, catchUp: catchUp) }
         }
         pruneIfNeeded()
         rebuild()
         save(force: false)
     }
 
-    private func read(_ scanner: Scanner) {
+    private func read(_ scanner: Scanner, catchUp: Bool) {
         // A root that cannot be walked is not "every transcript was deleted".
         // Wiping here would drop the whole cache, so keep it and retry.
         guard let files = scanner.enumerateSessionFiles() else { return }
@@ -143,15 +162,30 @@ final class DashboardStore {
             if scanner.agent == .claude { archive[path] = gone }
             dirty = true
         }
+        // Moved, not cleared away: a transcript's name is its own, so one that is
+        // here under another folder is counted there.
+        if scanner.agent == .claude {
+            let names = Set(files.map { ($0 as NSString).lastPathComponent })
+            for path in archive.keys where path.hasPrefix(scanner.rootDir + "/") && !present.contains(path)
+                && names.contains((path as NSString).lastPathComponent) {
+                archive[path] = nil
+                dirty = true
+            }
+        }
 
         // A cold cache must converge in one pass. The steady-state cap exists so a
         // burst of newly written files cannot hold the queue, not to ration the
         // first build, which would otherwise take six refreshes to fill in.
         // Only full reads count: a resume reads just the new bytes, and capping
         // it would starve later paths while 8+ sessions keep growing.
-        let cap = known.isEmpty ? Int.max : maxFilesPerPass
+        let cap = known.isEmpty || catchUp ? Int.max : maxFilesPerPass
         var rescans = 0
         for path in files {
+            if stopping.withLock({ $0 }) {
+                partial = true
+                dirty = true
+                return
+            }
             guard let stat = scanner.stat(at: path) else { continue }
             let decision = scanner.decide(cursor: cursors[path], inode: stat.inode, size: stat.size,
                                           mtime: stat.mtime)
@@ -225,6 +259,7 @@ final class DashboardStore {
                                    timeZoneIdentifier: DayKey.formatter.timeZone.identifier,
                                    range: range,
                                    shown: shown,
+                                   partial: partial,
                                    savedAt: Date(),
                                    cursors: cursors,
                                    contributions: contributions,

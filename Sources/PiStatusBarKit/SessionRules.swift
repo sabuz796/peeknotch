@@ -125,6 +125,16 @@ func tmuxClient(_ listing: String) -> Int32? {
     }.max { $0.0 < $1.0 }?.1
 }
 
+// The tmux pane a process runs in, from `tmux list-panes` lines of "id pid" and
+// the process with everything above it.
+func tmuxPane(_ listing: String, holding ancestors: [Int32]) -> String? {
+    for line in listing.split(separator: "\n") {
+        let parts = line.split(separator: " ")
+        if parts.count == 2, let pid = Int32(parts[1]), ancestors.contains(pid) { return String(parts[0]) }
+    }
+    return nil
+}
+
 // Rex's command line tool. It ships inside the app's support folder and is on
 // no PATH.
 let rexCLI = NSHomeDirectory() + "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
@@ -256,6 +266,12 @@ enum SessionRules {
         guard pid > 1, proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &info, size) == size else { return nil }
         return Int32(info.pbsi_ppid)
     }
+
+    // The process itself, then each one above it.
+    static func ancestors(_ pid: Int32) -> [Int32] { Array(sequence(first: pid, next: parentPid).prefix(16)) }
+
+    // Where Claude Code is gone, so is the menu that turns Pi back on.
+    static func followsPi(setting: Bool, claudeFolder: Bool) -> Bool { setting || !claudeFolder }
 
     // MARK: files
 

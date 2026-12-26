@@ -27,7 +27,7 @@ process.env.PATH = bin + ":" + process.env.PATH;
 fs.writeFileSync(path.join(root, "app.pid"), String(process.pid));
 test.after(() => fs.rmSync(home, { recursive: true, force: true }));
 
-const { default: register, isRisky } = await import(
+const { default: register, isRisky, visible } = await import(
 	fileURLToPath(new URL("../extensions/pi-statusbar.ts", import.meta.url)));
 
 const answers = path.join(root, "answers.d");
@@ -82,9 +82,25 @@ const DENIED = { block: true, reason: "The user denied this command" };
 
 test("which commands are risky", () => {
 	for (const c of ["rm -rf build", "rm -fr build", "rm -r x", "rm -f -r x", "rm x --recursive", "rm \\\n -rf x",
-		"cd a && sudo npm link", "chmod 777 f", "chmod -R 0777 f", "chown 777 f"]) assert.strictEqual(isRisky(c), true, c);
-	for (const c of ["ls -r", "rm file.txt", "rm -f file.txt", "rm a; ls -r", "npm run build", "chmod 644 f", "echo pseudocode"])
+		"cd a && sudo npm link", "chmod 777 f", "chmod -R 0777 f", "chown 777 f",
+		"/bin/rm -rf x", "find . | xargs rm -r", "git rm -r --cached dist", "sudo ls", "A=1 sudo ls", "/usr/bin/sudo ls", "ls | sudo tee f",
+		"if true; then sudo ls; fi", "echo $(sudo cat f)", "bash -c 'sudo ls'", "cat f | xargs -0 sudo ls", "env -i sudo ls", "\\sudo ls", "case $a in b) sudo ls;; esac", "eval sudo ls", "watch -n 5 sudo ls", "find . -exec sudo rm {} +", "echo a\nsudo ls"]) assert.strictEqual(isRisky(c), true, c);
+	for (const c of ["ls -r", "rm file.txt", "rm -f file.txt", "rm a; ls -r", "npm run build", "chmod 644 f", "echo pseudocode",
+		"docker run --rm -v $PWD:/app python:3 pip install -r requirements.txt", "docker run --rm img ls -lr", "grep -rn sudo docs/",
+		'grep -rn "sudo" docs/', "git commit -m 'explain sudo rules'", "which sudo"])
 		assert.strictEqual(isRisky(c), false, c);
+});
+
+test("the terminal question spells out what hides", async () => {
+	assert.strictEqual(visible("rm -rf a\n\tb é"), "rm -rf a\n\tb é");
+	assert.strictEqual(visible("rm \u202Ex\u200B\x1b[2K\r"), "rm \\u{202E}x\\u{200B}\\u{1B}[2K\\u{D}");
+	const s = session("hidden");
+	const result = s.run("rm -rf work\x1b[8m");
+	const req = await until(() => s.state().request);
+	assert.strictEqual(s.dialogs[0].title, "Risky command:\n\n  rm -rf work\\u{1B}[8m\n\nAllow it?");
+	assert.strictEqual(req.command, "rm -rf work\x1b[8m", "the app gets it as it is");
+	s.dialogs[0].type("No");
+	assert.deepStrictEqual(await result, DENIED);
 });
 
 test("a safe command and another tool are not held", async () => {

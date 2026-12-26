@@ -152,6 +152,7 @@ struct DashboardCache: Codable {
     var timeZoneIdentifier: String
     var range: StatsRange = .all
     var shown: Agent?
+    var partial: Bool? // the first read was cut short
     var savedAt: Date
     var cursors: [String: FileCursor]
     var contributions: [String: FileContribution]

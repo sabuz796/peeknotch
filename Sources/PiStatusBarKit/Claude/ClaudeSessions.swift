@@ -30,7 +30,7 @@ extension Session {
         case "waiting": state = "permission"
         default: state = prompted > 0 ? "done" : "idle"
         }
-        self.init(json: ["state": state, "sessionName": file["name"] as? String ?? "",
+        self.init(json: ["state": state, "label": state == "permission" ? "Awaiting input" : "", "sessionName": file["name"] as? String ?? "",
                          "cwd": file["cwd"] as? String ?? "",
                          "project": ((file["cwd"] as? String ?? "") as NSString).lastPathComponent,
                          "pid": file["pid"] ?? 0, "started": prompted > 0 || state != "idle",

@@ -6,9 +6,9 @@ import Cocoa
 enum Confetti {
     private(set) static var window: NSWindow?
 
-    static func fall(title: String? = nil) {
+    static func fall(title: String? = nil, paper: Bool = true) {
         guard let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.screens.first else { return }
-        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let still = !paper || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if still && title == nil { return }
         window?.orderOut(nil)
         let w = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
@@ -18,7 +18,7 @@ enum Confetti {
         w.hasShadow = false
         w.ignoresMouseEvents = true
         w.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue - 1) // behind the notch bar
-        w.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        w.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
         let view = NSView(frame: NSRect(origin: .zero, size: screen.frame.size))
         view.wantsLayer = true
         w.contentView = view

@@ -207,11 +207,12 @@ final class NotchController: NSObject {
         }
         let capsule = notch == 0 && !isOpen
         if notch == 0 { bar = NotchRules.capsuleHeight(menuBar: screen.frame.maxY - screen.visibleFrame.maxY) }
+        content.room = screen.frame.maxY - bar - screen.visibleFrame.minY
         content.setOpen(isOpen, hovered: isHovered, news: hasNews, capsule: capsule, barHeight: bar)
         settle()
-        // Over a full-screen app only while there is a question to answer.
+        // Over a full-screen app only for a question to answer or news.
         let spaces: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
-        let wanted = ask == nil ? spaces : spaces.union(.fullScreenAuxiliary)
+        let wanted = ask == nil && !hasNews ? spaces : spaces.union(.fullScreenAuxiliary)
         if panel.collectionBehavior != wanted { panel.collectionBehavior = wanted }
 
         let frame = NotchRules.frame(screen: screen.frame, barHeight: bar, notchWidth: notch,

@@ -552,11 +552,24 @@ function startPaneTimer(): void {
 
 // Commands worth a yes first: recursive rm, sudo, and chmod/chown 777. Matched
 // on the text, so it is a safety net against accidents, not a sandbox.
-const RISKY = [/\brm\b[^;&|\n]*\s(-[a-z]*r[a-z]*|--recursive)\b/i, /\bsudo\b/i, /\b(chmod|chown)\b[^;&|\n]*777/i];
+// `--rm` is not rm, and sudo counts only where a command can start: at the
+// start, after a separator or an opening quote, or behind a word that runs one.
+const RISKY = [
+	/(?<![-\w])rm\b[^;&|\n]*\s(-[a-z]*r[a-z]*|--recursive)\b/i,
+	/(?:^|[;&|\n(){`"'!]|\b(?:if|then|elif|else|do|while|until)\s|\b(?:xargs|env|exec|command|time|timeout|nice|nohup|ssh|eval|watch|parallel|caffeinate|setsid|stdbuf)\b[^;&|\n]*\s)\s*(?:\w+=\S*\s+)*(?:\/\S*\/|\\)?sudo\s+\S/i,
+	/\b(chmod|chown)\b[^;&|\n]*777/i,
+];
 
 export function isRisky(command: string): boolean {
 	const joined = command.replace(/\\\n/g, " "); // a line continued with a backslash is one command
 	return RISKY.some((p) => p.test(joined));
+}
+
+// The command as text you can trust: characters that hide or reorder what is on
+// screen are spelled out, as NotchRules.visible does in the notch bar.
+export function visible(command: string): string {
+	return command.replace(/[\p{Cc}\p{Cf}]/gu, (c) =>
+		c === "\n" || c === "\t" ? c : `\\u{${c.codePointAt(0)!.toString(16).toUpperCase()}}`);
 }
 
 const ANSWER_POLL_MS = 200;
@@ -591,7 +604,7 @@ async function askPermission(pi: ExtensionAPI, ctx: ExtensionContext, command: s
 		requests.set(sid, request);
 		const signal = ctx.signal ? AbortSignal.any([ctx.signal, dialog.signal]) : dialog.signal;
 		// "No" comes first, so an Enter typed as the dialog opens is not a yes.
-		const choice = ctx.ui.select(`Risky command:\n\n  ${command}\n\nAllow it?`, ["No", "Yes"], { signal });
+		const choice = ctx.ui.select(`Risky command:\n\n  ${visible(command)}\n\nAllow it?`, ["No", "Yes"], { signal });
 		// ui_prompt_start writes this too, but not when another dialog is already open.
 		writeState(ctx, pi, "permission", "Awaiting input", { started: true, remember: false });
 		const typed = await choice;

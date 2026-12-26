@@ -178,6 +178,25 @@ final class SessionRulesTests: XCTestCase {
         XCTAssertNil(tmuxClient("no server running"))
     }
 
+    func testThePaneThatHoldsAProcessIsFound() {
+        XCTAssertEqual(tmuxPane("%1 100\n%4 200\n%5 300", holding: [900, 200, 50]), "%4")
+        XCTAssertNil(tmuxPane("%1 100", holding: [900, 200, 1]))
+        XCTAssertNil(tmuxPane("no server running", holding: [900]))
+    }
+
+    func testAncestorsStartWithTheProcessAndEndAtLaunchd() {
+        let all = SessionRules.ancestors(getpid())
+        XCTAssertEqual(Array(all.prefix(2)), [getpid(), getppid()])
+        XCTAssertEqual(SessionRules.ancestors(1), [1])
+    }
+
+    // The switch for Pi is in a menu section that needs Claude's folder.
+    func testPiIsFollowedAgainWhenClaudeIsGone() {
+        XCTAssertTrue(SessionRules.followsPi(setting: true, claudeFolder: true))
+        XCTAssertFalse(SessionRules.followsPi(setting: false, claudeFolder: true))
+        XCTAssertTrue(SessionRules.followsPi(setting: false, claudeFolder: false))
+    }
+
     func testParentPid() {
         XCTAssertEqual(SessionRules.parentPid(getpid()), getppid())
         XCTAssertNil(SessionRules.parentPid(1), "launchd is the top")

@@ -256,7 +256,7 @@ final class StatusController: NSObject {
     }
 
     func reloadSessions() {
-        if showPi {
+        if followsPi {
             let (loaded, removed) = SessionRules.loadSessions(stateDir: stateDir, mtimes: &fileMTimes)
             for id in removed { forget(id) }
             for (id, s) in loaded { sessions[id] = s }

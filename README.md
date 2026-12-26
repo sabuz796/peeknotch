@@ -311,6 +311,7 @@ land untested.
 | `Sources/PiStatusBarKit/StatusController+Claude.swift` | Following Claude Code: its sessions, limits, resets, and Open at Login |
 | `Sources/PiStatusBarKit/SessionRules.swift` | The rules for what counts as alive, stale or finished |
 | `Sources/PiStatusBarKit/SessionReading.swift` | What one session means: effective state, glyphs, labels, cues, lead selection |
+| `Sources/PiStatusBarKit/RunProcess.swift` | Running a command with a time limit and collecting what it prints |
 | `Sources/PiStatusBarKit/SpinnerWords.swift` | The words shown while Pi thinks, one per line; edit the list to change them |
 | `Sources/PiStatusBarKit/Bot/` | The menu bar bot: its motion (`BotEngine`), its shape (`BotShape`) and the view (`BotView`); `AnimatedView` stops any mark nobody can see |
 | `Sources/PiStatusBarKit/Orbs/` | The orb on each session row: `OrbCore` is Thinking Orbs, unchanged, and `OrbView` draws it |

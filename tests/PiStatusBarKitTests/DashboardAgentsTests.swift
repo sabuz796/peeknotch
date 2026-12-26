@@ -153,6 +153,68 @@ final class DashboardAgentsTests: XCTestCase {
         XCTAssertEqual(moved.lastPassSnapshot.tokens.total, 433)
     }
 
+    func testAMovedTranscriptIsCountedOnce() throws {
+        write(line("m1"))
+        write(line("m2"), "gone.jsonl")
+        let s = store(), fm = FileManager.default
+        s.runPassNow()
+        XCTAssertEqual(s.lastPassSnapshot.tokens.total, 866)
+        try fm.removeItem(atPath: claude + "/shop/gone.jsonl")
+        try fm.moveItem(atPath: claude + "/shop", toPath: claude + "/store")
+        for _ in 1...2 {
+            s.runPassNow()
+            XCTAssertEqual(s.lastPassSnapshot.tokens.total, 866, "one moved, one cleared away")
+            XCTAssertEqual(s.lastPassSnapshot.sessions, 2)
+        }
+        // Away for a while, then back under another name.
+        try fm.moveItem(atPath: claude + "/store", toPath: base + "/aside")
+        s.runPassNow()
+        XCTAssertEqual(s.lastPassSnapshot.tokens.total, 866)
+        try fm.moveItem(atPath: base + "/aside", toPath: claude + "/again")
+        s.runPassNow()
+        XCTAssertEqual(s.lastPassSnapshot.tokens.total, 866)
+    }
+
+    func testASubAgentsLineDoesNotHideTheWholeSession() {
+        write(line("m1") + line("m2", side: true))
+        write(line("m3", side: true), "b.jsonl")
+        let s = store()
+        s.runPassNow()
+        XCTAssertEqual(s.lastPassSnapshot.sessions, 1)
+        append(line("m4", side: true))
+        s.runPassNow()
+        XCTAssertEqual(s.lastPassSnapshot.sessions, 1)
+        XCTAssertEqual(s.lastPassSnapshot.tokens.total, 1732)
+    }
+
+    func testQuittingDoesNotWaitForTheWholeFirstRead() throws {
+        for i in 0..<400 { write(line("m\(i)"), "\(i).jsonl") }
+        let s = store()
+        s.refresh()
+        s.stop()
+        let read = s.allCursors.count
+        XCTAssertLessThan(read, 400)
+        XCTAssertEqual(try XCTUnwrap(DashboardStore.loadCache(at: base + "/cache.json")).partial, true)
+        let again = store()
+        again.runPassNow()
+        XCTAssertEqual(again.lastPassSnapshot.tokens.total, 173_200, "the rest in one pass, not 8 files at a time")
+        again.saveNow()
+        XCTAssertEqual(DashboardStore.loadCache(at: base + "/cache.json")?.partial, false)
+    }
+
+    func testAPickDuringAPassComesBackPicked() {
+        write(line("m1"))
+        writePi()
+        let s = store(), picked = expectation(description: "picked"), ranged = expectation(description: "ranged")
+        s.refresh()
+        s.setShown(.claude) { XCTAssertEqual($0.shown, .claude); XCTAssertEqual($0.tokens.total, 433); picked.fulfill() }
+        s.setRange(.day) { XCTAssertEqual($0.range, .day); XCTAssertEqual($0.shown, .claude); ranged.fulfill() }
+        wait(for: [picked, ranged], timeout: 5)
+        let same = expectation(description: "the same pick still answers")
+        s.setShown(.claude) { XCTAssertEqual($0.shown, .claude); same.fulfill() }
+        wait(for: [same], timeout: 5)
+    }
+
     func testTheTwoPartsOfABar() {
         func parts(_ claude: Double, _ length: CGFloat = 100) -> [[CGFloat]] {
             Format.parts(of: length, claude: claude, total: 100).map { [$0.x, $0.width] }

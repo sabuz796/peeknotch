@@ -9,6 +9,10 @@ extension StatusController {
         (showClaudeCLI || showClaudeApp) && FileManager.default.fileExists(atPath: claudeDir)
     }
 
+    var followsPi: Bool {
+        SessionRules.followsPi(setting: showPi, claudeFolder: FileManager.default.fileExists(atPath: claudeDir))
+    }
+
     var claudeSettings: MenuPanelViewController.ClaudeSettings? {
         guard FileManager.default.fileExists(atPath: claudeDir) else { return nil }
         return .init(pi: showPi, cli: showClaudeCLI, app: showClaudeApp, limits: showLimits, confetti: showConfetti)
@@ -37,7 +41,7 @@ extension StatusController {
 
     // The Dashboard counts what the session list follows.
     func followAgents() {
-        dashboard.setAgents(Set((showPi ? [.pi] : []) + (followsClaude ? [.claude] : [])))
+        dashboard.setAgents(Set((followsPi ? [.pi] : []) + (followsClaude ? [.claude] : [])))
     }
 
     // MARK: limits
@@ -53,7 +57,8 @@ extension StatusController {
         notch.tell(title: title, text: text)
         iconView.show(.done)
         notch.showLead(.done, badge: iconView.badge)
-        if showConfetti { Confetti.fall(title: notch.isOn ? nil : title) }
+        // With the bot in the menu bar, only the sign says why.
+        if showConfetti || !notch.isOn { Confetti.fall(title: notch.isOn ? nil : title, paper: showConfetti) }
     }
 
     // Unlocked, and the mouse or keyboard used in the last two minutes.
@@ -75,6 +80,8 @@ extension StatusController {
             NSWorkspace.shared.open(link)
         } else if let app = Self.hostApp(of: s.pid) {
             NSWorkspace.shared.openApplication(at: app, configuration: .init())
+        } else {
+            focusTmuxPane(id: s.id, pid: s.pid)
         }
     }
 

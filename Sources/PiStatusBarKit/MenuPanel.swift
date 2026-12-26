@@ -131,6 +131,7 @@ final class SessionListView: NSStackView {
     typealias RowViews = (mark: SessionMarkView, name: NSTextField, activity: NSTextField,
                           elapsed: NSTextField, row: PanelHoverRow)
 
+    static let rowHeight: CGFloat = 44
     var focusRequested: (String) -> Void = { _ in }
     private(set) var sessionViews: [String: RowViews] = [:]
     private(set) var sessionOrder: [String] = []
@@ -217,7 +218,7 @@ final class SessionListView: NSStackView {
             ])
         }
         NSLayoutConstraint.activate([
-            row.heightAnchor.constraint(equalToConstant: 44),
+            row.heightAnchor.constraint(equalToConstant: Self.rowHeight),
             mark.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 14),
             mark.centerYAnchor.constraint(equalTo: row.centerYAnchor),
             nameStart,
@@ -231,6 +232,42 @@ final class SessionListView: NSStackView {
         ])
         sessionViews[s.id] = (mark, name, activity, elapsed, row)
         return row
+    }
+}
+
+// The list in a box no taller than there is room for; a longer one scrolls.
+final class SessionListBox: NSScrollView {
+    let list = SessionListView()
+    private lazy var tall = heightAnchor.constraint(equalToConstant: 0)
+    var height: CGFloat { tall.constant }
+
+    init() {
+        super.init(frame: .zero)
+        drawsBackground = false
+        hasVerticalScroller = true
+        autohidesScrollers = true
+        scrollerStyle = .overlay
+        verticalScrollElasticity = .none
+        let page = FlippedView()
+        for v in [self, page, list] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false }
+        page.addSubview(list)
+        documentView = page
+        NSLayoutConstraint.activate([
+            tall,
+            page.topAnchor.constraint(equalTo: contentView.topAnchor),
+            page.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            page.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            list.topAnchor.constraint(equalTo: page.topAnchor),
+            list.leadingAnchor.constraint(equalTo: page.leadingAnchor),
+            list.trailingAnchor.constraint(equalTo: page.trailingAnchor),
+            list.bottomAnchor.constraint(equalTo: page.bottomAnchor),
+        ])
+    }
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
+    func fit(_ room: CGFloat) {
+        let height = min(CGFloat(list.sessionOrder.count) * SessionListView.rowHeight, max(SessionListView.rowHeight, room))
+        if tall.constant != height { tall.constant = height }
     }
 }
 
@@ -294,7 +331,8 @@ final class MenuPanelViewController: NSViewController {
     private let nowView = NSStackView()
     private let stats: StatsView
     private var statsTimer: Timer?
-    private let sessionList = SessionListView()
+    private let sessionBox = SessionListBox()
+    private var sessionList: SessionListView { sessionBox.list }
     private let limitsView = ClaudeLimitsView()
     var sessionViews: [String: SessionListView.RowViews] { sessionList.sessionViews }
     var sessionOrder: [String] { sessionList.sessionOrder }
@@ -511,7 +549,9 @@ final class MenuPanelViewController: NSViewController {
         nowView.arrangedSubviews.forEach { $0.removeFromSuperview() }
         let sessions = rows()
         sessionList.rebuild(sessions)
-        addToNow(sessions.isEmpty ? emptyState() : sessionList)
+        // The rest of the panel, with both limits, needs about 240 points.
+        sessionBox.fit(((view.window?.screen ?? NSScreen.main)?.visibleFrame.height ?? .infinity) - 240)
+        addToNow(sessions.isEmpty ? emptyState() : sessionBox)
         let limits = limits()
         if !limits.isEmpty {
             limitsView.show(limits)

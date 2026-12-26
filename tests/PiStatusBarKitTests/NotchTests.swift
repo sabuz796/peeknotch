@@ -416,6 +416,31 @@ final class NotchTests: XCTestCase {
         XCTAssertGreaterThan(bar.view.openHeight, 200)
     }
 
+    func testALongListScrollsAndLeavesTheLimitsOnScreen() {
+        func rows(_ n: Int) -> [MenuPanelViewController.SessionRow] {
+            (0..<n).map { (.idle, "s\($0)", "Idle", "", "s\($0)", "", nil, .idle, true) }
+        }
+        let bar = NotchController()
+        bar.mouse = { bar.view.window.map { NSPoint(x: $0.frame.midX, y: $0.frame.midY) } ?? .zero }
+        bar.setOn(true)
+        defer { bar.setOn(false) }
+        bar.limits = [ClaudeLimit(kind: .session, percent: 11, resetsAt: nil)]
+        bar.update(rows: rows(3), asks: [])
+        bar.setHovered(true)
+        XCTAssertEqual(bar.view.listBox.height, 132, "all three")
+        let rest = bar.view.openHeight - 132
+        for _ in 1...2 {
+            bar.update(rows: rows(60), asks: [])
+            XCTAssertEqual(bar.view.openHeight, bar.view.room, accuracy: 0.5, "a second tick changes nothing")
+            XCTAssertEqual(bar.view.listBox.height, bar.view.room - rest, accuracy: 0.5)
+        }
+        bar.view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(bar.view.list.frame.height, 2640, "every row is there to scroll to")
+        XCTAssertFalse(bar.view.limits.isHidden)
+        bar.update(rows: rows(3), asks: [])
+        XCTAssertEqual(bar.view.listBox.height, 132)
+    }
+
     func testTurnedOffItShowsAndAnswersNothing() {
         let (bar, log, pass) = makeBar()
         bar.setOn(false)

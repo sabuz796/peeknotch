@@ -85,20 +85,27 @@ final class ClaudeUsage {
     private(set) var limits: [ClaudeLimit] = []
     private var askedAt = 0.0, answeredAt = 0.0
     private var isAsking = false
+    private var tries = 0 // in a row, for a reset that is due
+    private var generation = 0 // raised by forget(), so a late answer is not taken
 
     var wasReset: ([ClaudeLimit.Kind]) -> Void = { _ in }
     var ask: (@escaping (Data?) -> Void) -> Void = ClaudeUsage.runClaude
 
     // Every 5 minutes; every minute while someone looks; and soon after a reset
-    // is due, until Claude confirms it.
+    // is due, until Claude confirms it. Not for long, though: signed out or
+    // offline, it never does.
     func tick(now: Double, watched: Bool) {
         let due = limits.contains { ($0.resetsAt ?? .infinity) + 5 <= now }
-        guard !isAsking, now - askedAt >= (due ? 30 : watched ? 60 : 300) || now < askedAt else { return }
+        let gap: Double = due && tries < 5 ? 30 : watched ? 60 : 300
+        guard !isAsking, now - askedAt >= gap || now < askedAt else { return }
+        tries = due ? tries + 1 : 0
         askedAt = now
         isAsking = true
+        let asked = generation
         ask { [weak self] output in
             guard let self else { return }
             self.isAsking = false
+            guard asked == self.generation else { return }
             guard let new = output.flatMap(ClaudeLimits.parse) else {
                 // Signed out, or offline: a short gap keeps the last answer.
                 if now - self.answeredAt > 86400 { self.limits = [] }
@@ -112,9 +119,24 @@ final class ClaudeUsage {
         }
     }
 
-    func forget() { limits = []; askedAt = 0 }
+    func forget() {
+        limits = []
+        askedAt = 0
+        generation += 1
+    }
 
     private static let queue = DispatchQueue(label: "io.github.sabuz796.pistatusbar.claude", qos: .utility)
+
+    // Where `claude` may be, first choice first: an app does not get the PATH of
+    // your shell. nvm keeps one folder per version of Node, newest first here.
+    static func folders(home: String) -> [String] {
+        let nvm = home + "/.nvm/versions/node"
+        let versions = ((try? FileManager.default.contentsOfDirectory(atPath: nvm)) ?? [])
+            .sorted { $0.compare($1, options: .numeric) == .orderedDescending }
+        return [home + "/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", home + "/.claude/local",
+                home + "/.volta/bin", home + "/.bun/bin", home + "/.npm-global/bin"] + versions.map { "\(nvm)/\($0)/bin" }
+    }
+    private static var saidMissing = false // on the queue only
 
     // No settings, tools or saved session: only the built-in report. A clean
     // environment, so an API key from a terminal does not hide the plan.
@@ -123,9 +145,13 @@ final class ClaudeUsage {
             var output: Data?
             defer { DispatchQueue.main.async { [output] in done(output) } }
             let home = NSHomeDirectory()
-            let folders = [home + "/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", home + "/.claude/local"]
-            guard let claude = folders.map({ $0 + "/claude" }).first(where: FileManager.default.isExecutableFile) else { return }
-            let p = Process(), pipe = Pipe()
+            let folders = folders(home: home)
+            guard let claude = folders.map({ $0 + "/claude" }).first(where: FileManager.default.isExecutableFile) else {
+                if !saidMissing { logEvent(level: "warn", source: "app", event: "claude-not-found", ["searched": folders.joined(separator: ":")]) }
+                saidMissing = true
+                return
+            }
+            let p = Process()
             p.executableURL = URL(fileURLWithPath: claude)
             p.arguments = ["-p", "/usage", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
                            "--strict-mcp-config", "--setting-sources", ""]
@@ -133,13 +159,7 @@ final class ClaudeUsage {
                              "PATH": folders.joined(separator: ":") + ":/usr/bin:/bin:/usr/sbin:/sbin"]
             p.currentDirectoryURL = URL(fileURLWithPath: stateRootDir)
             p.standardInput = FileHandle.nullDevice
-            p.standardError = FileHandle.nullDevice
-            p.standardOutput = pipe
-            guard (try? p.run()) != nil else { return }
-            DispatchQueue.global().asyncAfter(deadline: .now() + 30) { if p.isRunning { p.terminate() } }
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            p.waitUntilExit()
-            if p.terminationStatus == 0 { output = data }
+            if let result = runProcess(p, timeout: 30), result.status == 0 { output = result.out }
         }
     }
 }

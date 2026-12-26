@@ -213,17 +213,14 @@ final class StatsView: NSView {
     @objc private func rangeChanged(_ sender: NSSegmentedControl) {
         let index = sender.selectedSegment
         guard index >= 0, index < StatsRange.allCases.count else { return }
-        store.setRange(StatsRange.allCases[index])
-        // setRange publishes without a callback; the refresh delivers the snapshot.
-        store.refresh { [weak self] snapshot in self?.apply(snapshot) }
+        store.setRange(StatsRange.allCases[index]) { [weak self] snapshot in self?.apply(snapshot) }
     }
 
     @objc private func agentChanged(_ sender: NSSegmentedControl) {
         pick(sender.selectedSegment > 0 ? Agent.allCases[sender.selectedSegment - 1] : nil)
     }
     private func pick(_ agent: Agent?) {
-        store.setShown(agent)
-        store.refresh { [weak self] snapshot in self?.apply(snapshot) }
+        store.setShown(agent) { [weak self] snapshot in self?.apply(snapshot) }
     }
 
     @objc private func listChanged(_ sender: NSSegmentedControl) {

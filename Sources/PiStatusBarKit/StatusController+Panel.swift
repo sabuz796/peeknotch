@@ -306,13 +306,18 @@ extension StatusController {
 
     // The app a process runs in: its nearest ancestor that is a normal app.
     static func hostApp(of pid: Int32) -> URL? {
-        var next: Int32? = pid
-        for _ in 0..<16 {
-            guard let pid = next else { return nil }
-            if let app = NSRunningApplication(processIdentifier: pid), app.activationPolicy == .regular { return app.bundleURL }
-            next = SessionRules.parentPid(pid)
+        SessionRules.ancestors(pid).lazy.compactMap(NSRunningApplication.init(processIdentifier:))
+            .first { $0.activationPolicy == .regular }?.bundleURL
+    }
+
+    // tmux runs its panes itself, so a process in one has no app above it. The
+    // pane is the way there.
+    func focusTmuxPane(id: String, pid: Int32) {
+        focusQueue.async { [weak self] in
+            let panes = Self.runCLI(["tmux", "list-panes", "-a", "-F", "#{pane_id} #{pane_pid}"]).out
+            guard let pane = tmuxPane(panes, holding: SessionRules.ancestors(pid)) else { return }
+            self?.focusSession(id: id, app: "tmux", pane: pane, workspace: "", termProgram: "")
         }
-        return nil
     }
 
     // Runs a CLI and logs command + exit, so a silent focus failure in the
@@ -338,28 +343,11 @@ extension StatusController {
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:" + (env["PATH"] ?? "/usr/bin:/bin")
         p.environment = env
-        let outPipe = Pipe(), errPipe = Pipe()
-        p.standardOutput = outPipe
-        p.standardError = errPipe
-        // Set before run(): a fast command can exit before a later assignment.
-        let sem = DispatchSemaphore(value: 0)
-        p.terminationHandler = { _ in sem.signal() }
-        do {
-            try p.run()
-        } catch {
-            return (-1, "", "")
+        guard let result = runProcess(p, timeout: 2) else { return (-1, "", "") }
+        func text(_ data: Data) -> String {
+            String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        if sem.wait(timeout: .now() + 2) == .timedOut {
-            p.terminate()
-            p.waitUntilExit()
-            return (-1, "", "")
-        }
-        p.waitUntilExit()
-        func text(_ pipe: Pipe) -> String {
-            String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        return (p.terminationStatus, text(outPipe), text(errPipe))
+        return (result.status, text(result.out), text(result.err))
     }
 
     // Serializes focus calls so rapid clicks do not interleave.

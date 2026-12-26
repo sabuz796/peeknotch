@@ -179,7 +179,8 @@ final class Scanner {
               let message = json["message"] as? [String: Any] else { return }
         // Where it started; a later cd is not another project.
         if contribution.cwd.isEmpty { contribution.cwd = json["cwd"] as? String ?? "" }
-        contribution.child = json["isSidechain"] as? Bool ?? false
+        // A sub-agent's file holds nothing but its own replies.
+        contribution.child = (contribution.child || contribution.byDay.isEmpty) && json["isSidechain"] as? Bool ?? false
 
         var bucket = DayBucket()
         let id = message["id"] as? String

@@ -171,6 +171,21 @@ final class MenuPanelTests: XCTestCase {
         XCTAssertEqual(requested, ["a"])
     }
 
+    func testALongListScrollsInThePanel() throws {
+        let screen = try XCTUnwrap(NSScreen.main).visibleFrame.height
+        let vc = MenuPanelViewController(store: DashboardStore(cachePath: base + "/cache.json", sessionRoot: base + "/sessions"))
+        var count = 60
+        vc.rows = { (0..<count).map { self.row("s\($0)", .idle, "Idle", "") } }
+        _ = vc.view
+        XCTAssertEqual(vc.sessionOrder.count, 60)
+        XCTAssertLessThan(vc.preferredContentSize.height, screen)
+        let long = vc.preferredContentSize.height
+        count = 2
+        vc.rebuildNow()
+        XCTAssertLessThan(vc.preferredContentSize.height, long)
+        XCTAssertGreaterThan(vc.preferredContentSize.height, 88 + 44)
+    }
+
     // MARK: settings
 
     func testPickingTheCheckedChoiceAgainChangesNothing() throws {

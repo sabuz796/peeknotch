@@ -8,7 +8,8 @@ final class NotchView: NSView {
     // on an idle bar.
     let mark = BotView(ink: .white)
     let count = panelLabel("", font: .monospacedDigitSystemFont(ofSize: 13, weight: .semibold))
-    let list = SessionListView()
+    let listBox = SessionListBox()
+    var list: SessionListView { listBox.list }
     let back = NotchButton("‹ All", fill: .clear, text: .secondaryLabelColor, font: .systemFont(ofSize: 12), height: 24)
     let dashboard = NotchButton("Dashboard", fill: NSColor(white: 1, alpha: 0.18), text: .white,
                                 font: .systemFont(ofSize: 11.5, weight: .semibold), height: 20,
@@ -95,7 +96,7 @@ final class NotchView: NSView {
         buildSession()
         buildQuestion()
         buildNews()
-        for v in [news, header, session, question, list, empty, limits] as [NSView] { body.addArrangedSubview(v) }
+        for v in [news, header, session, question, listBox, empty, limits] as [NSView] { body.addArrangedSubview(v) }
         [strip, body].forEach(addSubview)
         stripHeight = strip.heightAnchor.constraint(equalToConstant: 24)
         markLeading = mark.leadingAnchor.constraint(equalTo: strip.leadingAnchor)
@@ -125,7 +126,7 @@ final class NotchView: NSView {
             body.topAnchor.constraint(equalTo: strip.bottomAnchor),
             body.centerXAnchor.constraint(equalTo: centerXAnchor),
             body.widthAnchor.constraint(equalToConstant: NotchRules.openWidth),
-            list.widthAnchor.constraint(equalTo: body.widthAnchor),
+            listBox.widthAnchor.constraint(equalTo: body.widthAnchor),
             header.widthAnchor.constraint(equalTo: body.widthAnchor),
             limits.widthAnchor.constraint(equalTo: body.widthAnchor),
             news.widthAnchor.constraint(equalToConstant: Self.inner),
@@ -142,9 +143,14 @@ final class NotchView: NSView {
 
     var barHeight: CGFloat { stripHeight.constant }
 
+    var room: CGFloat = .infinity // for the open bar, down to the bottom of the screen
+
+    // The list gives way, so the limits below it stay on the screen.
     var openHeight: CGFloat {
         body.layoutSubtreeIfNeeded()
-        return body.fittingSize.height
+        let rest = body.fittingSize.height - (listBox.isHidden ? 0 : listBox.height)
+        listBox.fit(room - rest)
+        return rest + (listBox.isHidden ? 0 : listBox.height)
     }
 
     func setOpen(_ open: Bool, hovered: Bool, news isNews: Bool, capsule: Bool, barHeight: CGFloat) {
@@ -162,6 +168,7 @@ final class NotchView: NSView {
         [settings, dashboard].forEach { $0.findMouse() }
         // Beside a question the list is there for the other sessions.
         list.isHidden = isNews || !hovered || !(asking ? many : card == nil && !none)
+        listBox.isHidden = list.isHidden
         empty.isHidden = isNews || !hovered || asking || card != nil || !none
         limits.isHidden = isNews || !hovered || asking || !hasLimits
     }
