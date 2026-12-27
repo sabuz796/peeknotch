@@ -20,7 +20,6 @@
  *   sessionName:"my fix" (pi session name, may be ""),
  *   firstMessage:"fix the login" (start of the first prompt, names an unnamed session, may be ""),
  *   lastMessage:"I changed the rule" (start of Pi's latest reply, may be ""),
- *   detail:     "middleware.ts" (what the running tool works on, "" otherwise),
  *   term_program: "iTerm.app" | "" (for click-to-focus, may be ""),
  *   pid:        12345 (this pi process; the app uses kill(pid,0) for liveness),
  *   startedAt:  1730000000 (unix sec the turn began, 0 = no clock),
@@ -97,7 +96,6 @@ interface StatusFile {
 	sessionName: string;
 	firstMessage: string;
 	lastMessage: string;
-	detail: string;
 	term_program: string;
 	terminalApp: string;
 	terminalWindowId: string;
@@ -143,9 +141,8 @@ const lastGood = new Map<string, { state: State; label: string; startedAt: numbe
 const prompting = new Set<string>();
 // How each session's first prompt starts: what tells unnamed sessions apart.
 const firstMessages = new Map<string, string>();
-// The start of Pi's latest reply, and what the running tool works on.
+// The start of Pi's latest reply.
 const lastMessages = new Map<string, string>();
-const details = new Map<string, string>();
 // The risky command each session is asking about, if any.
 const requests = new Map<string, PermissionRequest>();
 
@@ -188,13 +185,6 @@ function textOf(message: unknown, role: string): string {
 // make sense at the start of a line go; `code` and **bold** stay for the app.
 export function replyStart(message: unknown): string {
 	return oneLine(textOf(message, "assistant").replace(/^\s*(```.*|#+\s|[-*]\s)/gm, ""), 300);
-}
-
-// What a tool call works on: its command, its search, or the file's name.
-export function toolDetail(args: unknown): string {
-	const a = (args ?? {}) as Record<string, unknown>;
-	const file = typeof a.path === "string" ? path.basename(a.path) : "";
-	return oneLine(String([a.command, a.pattern].find((v) => typeof v === "string") ?? file), 120);
 }
 
 // ~/a or /a/b/c and longer, spaces escaped as terminals drop them. /api/users
@@ -367,7 +357,6 @@ function writeState(
 		sessionName,
 		firstMessage: firstMessages.get(id) ?? "",
 		lastMessage: lastMessages.get(id) ?? "",
-		detail: state === "tool" ? (details.get(id) ?? "") : "",
 		term_program: process.env.TERM_PROGRAM || "",
 		terminalApp: typeof prev.terminalApp === "string" ? prev.terminalApp : "",
 		terminalWindowId: typeof prev.terminalWindowId === "string" ? prev.terminalWindowId : "",
@@ -663,7 +652,6 @@ export default function (pi: ExtensionAPI) {
 				sessionName,
 				firstMessage: firstMessages.get(id) ?? "",
 				lastMessage: lastMessages.get(id) ?? "",
-				detail: "",
 				term_program: process.env.TERM_PROGRAM || "",
 				terminalApp: "",
 				terminalWindowId: "",
@@ -724,7 +712,6 @@ export default function (pi: ExtensionAPI) {
 		try {
 			if (event.parentToolCallId) return;
 			const name = event.toolName || "";
-			details.set(sessionIdOf(ctx), toolDetail(event.args));
 			writeState(ctx, pi, "tool", TOOL_LABELS[name] || (name ? `Using ${name}` : "Using tool"));
 		} catch {}
 	});
@@ -806,7 +793,6 @@ export default function (pi: ExtensionAPI) {
 			prompting.delete(id);
 			firstMessages.delete(id);
 			lastMessages.delete(id);
-			details.delete(id);
 			stopBeatIfIdle();
 		} catch {}
 	});

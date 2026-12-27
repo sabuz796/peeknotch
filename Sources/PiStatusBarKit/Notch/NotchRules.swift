@@ -10,8 +10,8 @@ enum NotchRules {
         let command: String
     }
 
-    // One session up close: what Pi said last, what it is doing, and where to
-    // go to answer it.
+    // One session up close, asking or just finished: what Pi said last, and
+    // where to go to answer it.
     struct Card: Equatable {
         let id: String
         let name: String
@@ -21,8 +21,6 @@ enum NotchRules {
         let state: BotState // .done only while the green tick shows
         let status: String
         var message: String // empty: none to show
-        let live: String
-        let detail: String // what `live` is about: a file or a command
         var terminal: String? // nil: nowhere to go, so no button
     }
 
@@ -30,17 +28,16 @@ enum NotchRules {
         let r = SessionReading.read(s, previous: nil, now: now)
         let bot = SessionReading.botState(of: r.effective)
         let badge = SessionReading.badge(bot, finishedAt: finishedAt, now: now)
-        let status: String, live: String
-        switch bot {
-        case .waiting: (status, live) = ("Needs you", "Answer it in the terminal")
-        case .working: (status, live) = (SessionReading.joined(["Working", r.elapsed], separator: " "), r.sub)
-        default: (status, live) = (badge == .done ? "Finished" : "Idle", s.state == "done" ? "Finished " + ago(now - s.ts) : "")
+        let status = switch bot {
+        case .waiting: "Needs you"
+        case .working: SessionReading.joined(["Working", r.elapsed], separator: " ")
+        default: badge == .done ? "Finished" : "Idle"
         }
         return Card(id: s.id, name: r.name, project: r.name == s.project ? "" : s.project,
                     orb: SessionReading.orbState(of: r.effective, label: s.label), badge: badge,
                     state: badge == .done ? .done : bot, status: status,
                     message: s.lastMessage.isEmpty ? "No reply yet" : s.lastMessage,
-                    live: live, detail: r.effective == "tool" ? s.detail : "", terminal: terminalName(s))
+                    terminal: terminalName(s))
     }
 
     // The card that opens by itself when a turn finishes. Its button says which
@@ -50,17 +47,6 @@ enum NotchRules {
         c.terminal = s.source == .pi ? c.terminal.map { _ in "Terminal" } : "Claude"
         if s.source != .pi { c.message = "" }
         return c
-    }
-
-    static func ago(_ seconds: Double) -> String {
-        let minutes = Int(max(0, seconds) / 60)
-        return minutes < 1 ? "just now" : minutes < 60 ? "\(minutes) min ago" : "\(minutes / 60) hr ago"
-    }
-
-    // Whose card is up: the session asking, else the one picked from the list,
-    // else the only one there is. nil shows the list.
-    static func shownSession(asking: String?, picked: String?, sessions: [String]) -> String? {
-        asking ?? sessions.first { $0 == picked } ?? (sessions.count == 1 ? sessions[0] : nil)
     }
 
     // How long an answered request stays hidden. The extension collects an

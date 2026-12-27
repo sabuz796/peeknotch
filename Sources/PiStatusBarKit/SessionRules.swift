@@ -53,7 +53,6 @@ struct Session {
     var sessionName: String
     var firstMessage: String
     var lastMessage: String
-    var detail: String
     var termProgram: String
     var terminalApp: String
     var terminalWindowId: String
@@ -75,7 +74,6 @@ struct Session {
         self.sessionName = o["sessionName"] as? String ?? ""
         self.firstMessage = o["firstMessage"] as? String ?? ""
         self.lastMessage = o["lastMessage"] as? String ?? ""
-        self.detail = o["detail"] as? String ?? ""
         self.termProgram = o["term_program"] as? String ?? ""
         self.terminalApp = o["terminalApp"] as? String ?? ""
         self.terminalWindowId = o["terminalWindowId"] as? String ?? ""

@@ -33,11 +33,11 @@ The coloured mark on the top-right corner of a bot or an orb: a red ! while its 
 _Avoid_: dot, indicator, notification
 
 **Notch bar**:
-The black bar at the top centre of the screen, around the notch or in its place. Closed, it shows the bot and the working count; open, every session, one session's card, or the question of a permission request.
+The black bar at the top centre of the screen, around the notch or in its place. Closed, it shows the bot and the working count; open, every session, a finished session's card, or the question of a permission request.
 _Avoid_: island, overlay, popup
 
 **Card**:
-One session up close in the notch bar: the start of Pi's latest reply, what it is doing now, and a button that opens its terminal. Shown for the session picked from the list, or at once when there is only one. A finished turn opens its session's card by itself; Claude's then has no reply on it.
+One session up close in the notch bar: the start of Pi's latest reply, and a button that opens its terminal. A finished turn opens its session's card by itself; Claude's has no reply on it.
 _Avoid_: detail view, popover, preview
 
 **Limit**:

@@ -162,21 +162,18 @@ final class NotchTests: XCTestCase {
             .merging(o) { $1 }, id: "s"), finishedAt: finishedAt, now: now)
     }
 
-    func testACardSaysWhatTheSessionIsDoing() {
-        let tool = card(["state": "tool", "label": "Editing", "detail": "a.ts", "startedAt": 938, "lastMessage": "On it"])
-        XCTAssertEqual([tool.name, tool.project, tool.status, tool.message, tool.live, tool.detail],
-                       ["fix the login", "my-shop", "Working 1m 2s", "On it", "Editing", "a.ts"])
+    func testACardSaysWhoseItIs() {
+        let tool = card(["state": "tool", "label": "Editing", "startedAt": 938, "lastMessage": "On it"])
+        XCTAssertEqual([tool.name, tool.project, tool.status, tool.message], ["fix the login", "my-shop", "Working 1m 2s", "On it"])
         XCTAssertEqual(tool.state, .working)
-        let asks = card(["state": "permission", "detail": "a.ts"])
-        XCTAssertEqual([asks.status, asks.live, asks.detail, asks.message], ["Needs you", "Answer it in the terminal", "", "No reply yet"])
+        let asks = card(["state": "permission"])
+        XCTAssertEqual([asks.status, asks.message], ["Needs you", "No reply yet"])
         let done = card(["state": "done"], finishedAt: 999)
-        XCTAssertEqual([done.status, done.live], ["Finished", "Finished just now"])
+        XCTAssertEqual(done.status, "Finished")
         XCTAssertEqual(done.state, .done)
-        let later = card(["state": "done"], finishedAt: 999, now: 1000 + 130)
-        XCTAssertEqual([later.status, later.live], ["Idle", "Finished 2 min ago"])
-        XCTAssertEqual([card(["state": "idle"]).status, card(["state": "idle"]).live], ["Idle", ""], "stopped with Esc: not finished")
+        XCTAssertEqual(card(["state": "done"], finishedAt: 999, now: 1000 + 130).status, "Idle")
+        XCTAssertEqual(card(["state": "idle"]).status, "Idle", "stopped with Esc: not finished")
         XCTAssertEqual(card(["firstMessage": ""]).project, "", "the folder is already the name")
-        XCTAssertEqual(NotchRules.ago(7300), "2 hr ago")
     }
 
     func testAFinishedCardNamesWhereToGoBack() throws {
@@ -206,7 +203,7 @@ final class NotchTests: XCTestCase {
         for _ in 1...2 { // a tick leaves it open
             XCTAssertTrue(bar.isOpen)
             XCTAssertEqual([v.name.stringValue, v.status.stringValue, v.message.stringValue, v.open.label], ["a", "● Finished", "All set", "Open Terminal"])
-            XCTAssertEqual([v.session.isHidden, v.list.isHidden, v.live.isHidden, v.back.isHidden], [false, true, true, true], "only this session")
+            XCTAssertEqual([v.session.isHidden, v.list.isHidden, v.back.isHidden], [false, true, true], "only this session")
             bar.update(rows: rows, asks: [])
         }
         XCTAssertEqual(v.window?.collectionBehavior.contains(.fullScreenAuxiliary), true)
@@ -259,45 +256,24 @@ final class NotchTests: XCTestCase {
         XCTAssertNil(bar.done)
     }
 
-    func testWhoseCardIsShown() {
-        XCTAssertNil(NotchRules.shownSession(asking: nil, picked: nil, sessions: ["a", "b"]), "several: the list")
-        XCTAssertEqual(NotchRules.shownSession(asking: nil, picked: nil, sessions: ["a"]), "a")
-        XCTAssertEqual(NotchRules.shownSession(asking: nil, picked: "b", sessions: ["a", "b"]), "b")
-        XCTAssertNil(NotchRules.shownSession(asking: nil, picked: "gone", sessions: ["a", "b"]))
-        XCTAssertEqual(NotchRules.shownSession(asking: "a", picked: "b", sessions: ["a", "b"]), "a", "a question comes first")
-    }
-
-    func testARowOpensItsCardAndBackReturnsToTheList() throws {
+    func testARowGoesStraightToItsApp() throws {
         let (bar, _, _) = makeBar()
         var opened: [String] = []
         bar.focusRequested = { opened.append($0) }
-        bar.card = { id in
-            NotchRules.card(Session(json: ["project": id, "term_program": id == "b" ? "ghostty" : ""], id: id), finishedAt: nil, now: 0)
+        bar.card = { NotchRules.card(Session(json: ["project": $0, "term_program": "rex"], id: $0), finishedAt: nil, now: 0) }
+        let v = bar.view
+        bar.mouse = { v.window.map { NSPoint(x: $0.frame.midX, y: $0.frame.midY) } ?? .zero }
+        for rows in [[row("b", .idle)], [row("a", .working), row("b", .idle)]] { // one session as well
+            bar.update(rows: rows, asks: [])
+            bar.setHovered(true)
+            for _ in 1...2 {
+                XCTAssertEqual([v.list.isHidden, v.header.isHidden, v.session.isHidden, v.back.isHidden], [false, true, true, true])
+                bar.update(rows: rows, asks: [])
+            }
+            try XCTUnwrap(v.list.sessionViews["b"]?.row.activate)()
+            XCTAssertFalse(bar.isOpen)
         }
-        let v = bar.view, two = [row("a", .working), row("b", .idle)]
-        bar.update(rows: two, asks: [])
-        bar.setHovered(true)
-        XCTAssertEqual([v.list.isHidden, v.header.isHidden, v.session.isHidden, v.back.isHidden], [false, true, true, true])
-
-        try XCTUnwrap(v.list.sessionViews["b"]?.row.activate)()
-        XCTAssertEqual([v.list.isHidden, v.header.isHidden, v.session.isHidden, v.back.isHidden], [true, false, false, false])
-        XCTAssertEqual(v.name.stringValue, "b")
-        XCTAssertEqual(v.open.label, "Open Ghostty")
-        XCTAssertEqual(opened, [], "the row does not leave for the terminal")
-
-        v.back.performClick(nil)
-        XCTAssertEqual([v.list.isHidden, v.session.isHidden], [false, true])
-        XCTAssertTrue(bar.isOpen)
-
-        try XCTUnwrap(v.list.sessionViews["a"]?.row.activate)()
-        XCTAssertTrue(v.open.isHidden, "an unknown terminal has nothing to open")
-        v.back.performClick(nil)
-        try XCTUnwrap(v.list.sessionViews["b"]?.row.activate)()
-        v.open.performClick(nil)
-        XCTAssertEqual(opened, ["b"])
-        XCTAssertFalse(bar.isOpen)
-        bar.setHovered(true)
-        XCTAssertFalse(v.list.isHidden, "the next visit starts at the list")
+        XCTAssertEqual(opened, ["b", "b"])
     }
 
     func testTheDashboardButtonShowsOnHoverButNotBesideAQuestion() {
@@ -461,17 +437,13 @@ final class NotchTests: XCTestCase {
 
     func testACardKeepsItsHeightWhateverPiSays() {
         let (bar, _, _) = makeBar()
-        var said = "Ok"
-        bar.card = { NotchRules.card(Session(json: ["project": $0, "lastMessage": said], id: $0), finishedAt: nil, now: 0) }
-        bar.update(rows: [row("a", .idle)], asks: [])
-        bar.setHovered(true)
-        XCTAssertFalse(bar.view.session.isHidden, "one session: straight to its card")
-        XCTAssertTrue(bar.view.back.isHidden)
-        let short = bar.view.openHeight
-        said = String(repeating: "a long reply with `code` ", count: 12)
-        bar.setHovered(false)
-        bar.setHovered(true)
-        XCTAssertEqual(bar.view.openHeight, short)
+        func height(_ said: String) -> CGFloat {
+            bar.update(rows: [row("a", .idle)], asks: [])
+            bar.finish(NotchRules.finished(Session(json: ["state": "done", "project": "a", "lastMessage": said], id: "a"), now: 0))
+            return bar.view.openHeight
+        }
+        let short = height("Ok")
+        XCTAssertEqual(height(String(repeating: "a long reply with `code` ", count: 12)), short)
         XCTAssertTrue(bar.view.message.stringValue.hasPrefix("a long reply with code a long"))
     }
 

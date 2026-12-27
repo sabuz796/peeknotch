@@ -16,10 +16,9 @@ final class NotchView: NSView {
                                 icon: NotchView.bars, hover: NSColor(white: 1, alpha: 0.3))
     let settings = NotchButton("", fill: .clear, text: .white, height: 22, hover: NSColor(white: 1, alpha: 0.2)) // behind the bot
     let header = NSView() // whose card or question this is
-    let session = NSStackView() // what Pi said and is doing, and the way there
+    let session = NSStackView() // what Pi said, and the way there
     let open = NotchButton("", fill: .white, text: .black)
     let message = NSTextField(wrappingLabelWithString: "")
-    let live = panelLabel("", font: .systemFont(ofSize: 12), color: .secondaryLabelColor)
     let name = panelLabel("", font: .systemFont(ofSize: 13, weight: .medium))
     let status = panelLabel("", font: .monospacedDigitSystemFont(ofSize: 12, weight: .semibold))
     let question = NSStackView()
@@ -175,8 +174,7 @@ final class NotchView: NSView {
         news.isHidden = !isNews
         header.isHidden = isNews || card == nil
         question.isHidden = !asking
-        session.isHidden = isNews || asking || card == nil || !(hovered || done)
-        live.isHidden = done // the header says so
+        session.isHidden = isNews || asking || !done
         back.isHidden = session.isHidden || !many || !hovered
         dashboard.isHidden = !hovered || asking // a question comes first
         count.isHidden = !dashboard.isHidden // it takes the count's place; the sessions below say the same
@@ -239,11 +237,6 @@ final class NotchView: NSView {
             }
             message.attributedStringValue = Self.styled(card.message)
             message.isHidden = card.message.isEmpty
-            let line = NSMutableAttributedString(string: SessionReading.joined([card.live, card.detail], separator: " "))
-            let tail = (card.detail as NSString).length
-            line.addAttribute(.font, value: NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular),
-                              range: NSRange(location: line.length - tail, length: tail))
-            live.attributedStringValue = line
             open.label = card.terminal.map { "Open \($0)" } ?? ""
             open.isHidden = card.terminal == nil
         }
@@ -296,20 +289,19 @@ final class NotchView: NSView {
         message.cell?.truncatesLastVisibleLine = true
         message.isSelectable = false
         message.preferredMaxLayoutWidth = Self.inner
-        for v in [message, live] { v.setContentCompressionResistancePriority(.defaultLow, for: .horizontal) }
+        message.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let foot = NSView()
         open.translatesAutoresizingMaskIntoConstraints = false
         foot.addSubview(open)
         session.orientation = .vertical
         session.alignment = .leading
         session.spacing = 8
-        for v in [message, live, foot] as [NSView] {
+        for v in [message, foot] as [NSView] {
             session.addArrangedSubview(v)
             v.widthAnchor.constraint(equalTo: session.widthAnchor).isActive = true
         }
         NSLayoutConstraint.activate([
             message.heightAnchor.constraint(equalToConstant: 50),
-            live.heightAnchor.constraint(equalToConstant: 16),
             foot.heightAnchor.constraint(equalToConstant: 32),
             open.trailingAnchor.constraint(equalTo: foot.trailingAnchor),
             open.topAnchor.constraint(equalTo: foot.topAnchor),
