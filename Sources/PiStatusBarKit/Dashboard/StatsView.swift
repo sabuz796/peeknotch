@@ -39,11 +39,11 @@ final class StatsView: NSView {
         agentControl.action = #selector(agentChanged(_:))
         agentControl.setAccessibilityLabel("Agent")
         // Grey, so a logo stays readable on the picked one.
-        agentControl.selectedSegmentBezelColor = .systemGray
+        agentControl.fill = NSColor(white: 0.45, alpha: 1)
         for (i, mark) in [LanguageMarks.mark(forModel: "claude"), LanguageMarks.pi].enumerated() {
             guard let image = mark?.image.copy() as? NSImage else { continue }
             image.size = NSSize(width: 12, height: 12)
-            agentControl.setImage(image, forSegment: i + 1)
+            agentControl.buttons[i + 1].image = image
         }
         split.picked = { [weak self] agent in self?.pick(agent) }
 
@@ -210,20 +210,20 @@ final class StatsView: NSView {
         ])
     }
 
-    @objc private func rangeChanged(_ sender: NSSegmentedControl) {
+    @objc private func rangeChanged(_ sender: PanelSegments) {
         let index = sender.selectedSegment
         guard index >= 0, index < StatsRange.allCases.count else { return }
         store.setRange(StatsRange.allCases[index]) { [weak self] snapshot in self?.apply(snapshot) }
     }
 
-    @objc private func agentChanged(_ sender: NSSegmentedControl) {
+    @objc private func agentChanged(_ sender: PanelSegments) {
         pick(sender.selectedSegment > 0 ? Agent.allCases[sender.selectedSegment - 1] : nil)
     }
     private func pick(_ agent: Agent?) {
         store.setShown(agent) { [weak self] snapshot in self?.apply(snapshot) }
     }
 
-    @objc private func listChanged(_ sender: NSSegmentedControl) {
+    @objc private func listChanged(_ sender: PanelSegments) {
         applyList()
     }
 }

@@ -67,16 +67,111 @@ final class PanelButton: NSButton {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-// The system segmented control, so it takes the current platform look (Liquid
-// Glass on macOS 26 and later). Before macOS 26 its selection draws grey until
-// the panel is clicked, because the panel is not key.
-final class PanelSegments: NSSegmentedControl {
-    convenience init(labels: [String], small: Bool = false) {
-        self.init(labels: labels, trackingMode: .selectOne, target: nil, action: nil)
-        controlSize = small ? .small : .regular
+// Drawn here, not by the system: the panel is not key until something in it is
+// clicked, and until then macOS fades the picked segment, on 27 to a blank white.
+final class PanelSegments: NSView {
+    weak var target: AnyObject?
+    var action: Selector?
+    var fill = NSColor.controlAccentColor { didSet { needsDisplay = true } }
+    let buttons: [NSButton]
+    var selectedSegment = -1 {
+        didSet {
+            for (i, b) in buttons.enumerated() { b.state = i == selectedSegment ? .on : .off }
+            needsDisplay = true
+        }
+    }
+
+    init(labels: [String], small: Bool = false) {
+        buttons = labels.map { PanelSegment($0, size: small ? 11 : 13) }
+        super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
+        setAccessibilityElement(true)
+        setAccessibilityRole(.radioGroup)
+        let row = NSStackView(views: buttons)
+        row.spacing = 0
+        row.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(row)
+        for (i, b) in buttons.enumerated() {
+            b.tag = i
+            b.target = self
+            b.action = #selector(pick(_:))
+            b.heightAnchor.constraint(equalTo: heightAnchor).isActive = true
+        }
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: small ? 20 : 24),
+            row.leadingAnchor.constraint(equalTo: leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: trailingAnchor),
+            row.topAnchor.constraint(equalTo: topAnchor),
+        ])
+    }
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
+    @objc private func pick(_ sender: NSButton) {
+        selectedSegment = sender.tag // also when it was already on, which the click turned off
+        if let action { NSApp.sendAction(action, to: target, from: self) }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.labelColor.withAlphaComponent(0.1).setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
+        for (i, b) in buttons.enumerated() {
+            let r = convert(b.bounds, from: b)
+            if i == selectedSegment {
+                fill.setFill()
+                NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6).fill()
+            } else if i > 0, i - 1 != selectedSegment {
+                NSColor.separatorColor.setFill()
+                NSRect(x: r.minX, y: r.minY + 5, width: 1, height: r.height - 10).fill()
+            }
+        }
+    }
+}
+
+private final class PanelSegment: NSButton {
+    convenience init(_ title: String, size: CGFloat) {
+        self.init(title: title, target: nil, action: nil)
+        setButtonType(.pushOnPushOff)
+        isBordered = false
+        (cell as? NSButtonCell)?.showsStateBy = []
+        (cell as? NSButtonCell)?.highlightsBy = []
+        font = .systemFont(ofSize: size)
+        imagePosition = .imageLeading
+        imageHugsTitle = true
+        setAccessibilityRole(.radioButton)
+        paint()
+    }
+    override var state: NSControl.StateValue { didSet { paint() } }
+    private func paint() {
+        attributedTitle = NSAttributedString(string: title, attributes: [.font: font ?? .systemFont(ofSize: 13),
+                                                                         .foregroundColor: state == .on ? NSColor.white : .labelColor])
+    }
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: (attributedTitle.size().width + (image?.size.width ?? 0)).rounded(.up) + 20, height: NSView.noIntrinsicMetric)
     }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+// A solid colour in the popover's own shape, arrow included. Its glass is pale
+// until the panel is clicked, too pale for white text.
+// shortcut: the shape is copied from macOS 26 and 27, redraw it if theirs changes.
+final class PanelBackground: NSView {
+    static let arrow: CGFloat = 11
+    var pointsAt: CGFloat = 0 { didSet { needsDisplay = true } } // the bot's middle, on the screen
+
+    override func draw(_ dirtyRect: NSRect) {
+        var body = bounds
+        body.size.height -= Self.arrow
+        let shape = NSBezierPath(roundedRect: body, xRadius: 20, yRadius: 20)
+        if let window {
+            let x = convert(window.convertPoint(fromScreen: NSPoint(x: pointsAt, y: 0)), from: nil).x, y = body.maxY
+            shape.move(to: NSPoint(x: x - 20, y: y))
+            shape.curve(to: NSPoint(x: x, y: bounds.maxY), controlPoint1: NSPoint(x: x - 10, y: y), controlPoint2: NSPoint(x: x - 6, y: bounds.maxY))
+            shape.curve(to: NSPoint(x: x + 20, y: y), controlPoint1: NSPoint(x: x + 6, y: bounds.maxY), controlPoint2: NSPoint(x: x + 10, y: y))
+            shape.close()
+        }
+        NSColor.windowBackgroundColor.setFill()
+        shape.fill()
+    }
 }
 
 // Painted rather than a layer color: a CGColor freezes the appearance it was
@@ -326,6 +421,7 @@ final class MenuPanelViewController: NSViewController {
     var quitRequested: () -> Void = {}
 
     private let store: DashboardStore
+    let background = PanelBackground()
     private let stack = NSStackView()
     private let tabs = PanelSegments(labels: ["Now", "Dashboard"])
     private let nowView = NSStackView()
@@ -346,6 +442,16 @@ final class MenuPanelViewController: NSViewController {
 
     override func loadView() {
         let container = NSView()
+        if #available(macOS 26.0, *) {
+            background.translatesAutoresizingMaskIntoConstraints = false
+            container.addSubview(background)
+            NSLayoutConstraint.activate([
+                background.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+                background.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+                background.topAnchor.constraint(equalTo: container.topAnchor, constant: -PanelBackground.arrow),
+                background.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            ])
+        }
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 0
@@ -411,7 +517,7 @@ final class MenuPanelViewController: NSViewController {
         preferredContentSize = NSSize(width: 340, height: stack.fittingSize.height)
     }
 
-    @objc private func tabChanged(_ sender: NSSegmentedControl) {
+    @objc private func tabChanged(_ sender: PanelSegments) {
         select(PanelTab(rawValue: sender.selectedSegment) ?? .now)
     }
 

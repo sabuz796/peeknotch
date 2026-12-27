@@ -28,6 +28,7 @@ extension StatusController {
         p.contentViewController = menuPanel
         notch.setCovered(true)
         p.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
+        menuPanel.background.pointsAt = anchor.window?.convertToScreen(anchor.convert(anchor.bounds, to: nil)).midX ?? 0
         panelPopover = p
         startOutsideClickMonitor()
     }

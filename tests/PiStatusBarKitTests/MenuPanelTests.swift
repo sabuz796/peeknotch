@@ -186,6 +186,58 @@ final class MenuPanelTests: XCTestCase {
         XCTAssertGreaterThan(vc.preferredContentSize.height, 88 + 44)
     }
 
+    // MARK: colours before the first click
+
+    // The colour at a point, 1 pt per pixel, y from the top.
+    private func color(_ view: NSView, _ x: Int, _ y: Int) throws -> [Int] {
+        let r = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width), pixelsHigh: Int(view.bounds.height),
+                                               bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                               colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        view.cacheDisplay(in: view.bounds, to: r)
+        let c = try XCTUnwrap(r.colorAt(x: x, y: y))
+        return [c.redComponent, c.greenComponent, c.blueComponent, c.alphaComponent].map { Int(($0 * 10).rounded()) }
+    }
+
+    func testThePickedSegmentHasItsColourWithoutAClick() throws {
+        let control = PanelSegments(labels: ["One", "Two"])
+        control.fill = NSColor(deviceRed: 1, green: 0, blue: 0, alpha: 1)
+        control.selectedSegment = 1
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 50), styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView?.addSubview(control)
+        window.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertFalse(window.isKeyWindow)
+        XCTAssertEqual(try color(control, Int(control.bounds.maxX) - 5, 12), [10, 0, 0, 10])
+        XCTAssertNotEqual(try color(control, 5, 12), [10, 0, 0, 10])
+        XCTAssertEqual(control.buttons.map { $0.attributedTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor },
+                       [.labelColor, .white])
+    }
+
+    func testAClickPicksASegmentAndASecondOneKeepsIt() {
+        final class Target: NSObject {
+            var log: [Int] = []
+            @objc func picked(_ sender: PanelSegments) { log.append(sender.selectedSegment) }
+        }
+        let control = PanelSegments(labels: ["One", "Two"]), target = Target()
+        control.target = target
+        control.action = #selector(Target.picked(_:))
+        control.selectedSegment = 0
+        XCTAssertEqual(target.log, [], "only a click tells")
+        for _ in 1...2 {
+            control.buttons[1].performClick(nil)
+            XCTAssertEqual(control.selectedSegment, 1)
+            XCTAssertEqual(control.buttons.map(\.state), [.off, .on])
+        }
+        XCTAssertEqual(target.log, [1, 1])
+    }
+
+    func testThePanelHasASolidBackgroundInItsOwnShape() throws {
+        let back = PanelBackground(frame: NSRect(x: 0, y: 0, width: 340, height: 111))
+        back.appearance = NSAppearance(named: .aqua)
+        XCTAssertEqual(try color(back, 170, 60)[3], 10, "solid")
+        XCTAssertEqual(try color(back, 1, 109)[3], 0, "round corners")
+        XCTAssertEqual(try color(back, 60, 4)[3], 0, "nothing beside the arrow")
+    }
+
     // MARK: settings
 
     private func settingsPanel() -> MenuPanelViewController {
