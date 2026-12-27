@@ -396,6 +396,8 @@ final class MenuPanelViewController: NSViewController {
         var followed: Set<SessionSource> = []
         var limits = false
         var confetti = false
+        var canUpdate = false // this copy has the key that updates are checked with
+        var checksDaily = false
         // nil on a Mac without a Touch Bar, and then its section is not offered.
         var touchBar: TouchBarSettings?
 
@@ -409,6 +411,7 @@ final class MenuPanelViewController: NSViewController {
     var limits: () -> [ClaudeLimit] = { [] }
     var settings: () -> Settings = { .off }
     var guideClicked: (Guide.Button) -> Void = { _ in }
+    var updateLine: () -> UpdateState.Line? = { nil }
     var toggled: (String) -> Void = { _ in }
     var focusSessionRequested: (String) -> Void = { _ in }
     var reportRequested: () -> Void = {}
@@ -425,6 +428,7 @@ final class MenuPanelViewController: NSViewController {
     private let sessionBox = SessionListBox()
     private var sessionList: SessionListView { sessionBox.list }
     private let limitsView = ClaudeLimitsView()
+    private let updateView = UpdateLineView()
     var sessionViews: [String: SessionListView.RowViews] { sessionList.sessionViews }
     var sessionOrder: [String] { sessionList.sessionOrder }
 
@@ -466,6 +470,7 @@ final class MenuPanelViewController: NSViewController {
             stack.addArrangedSubview(part)
             part.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
+        updateView.clicked = { [weak self] in self?.guideClicked($0) }
         sessionList.focusRequested = { [weak self] id in self?.focusSessionRequested(id) }
         view = container
         select(.now)
@@ -620,7 +625,10 @@ final class MenuPanelViewController: NSViewController {
                                                  toggle("When Done", "doneSound", s.finish)]),
                 .separator(),
                 icon("power", toggle("Open at Login", "openAtLogin", s.openAtLogin)),
-                sub("Help", "questionmark.circle", [item("Report a Bug…", #selector(reportItem(_:))),
+                sub("Help", "questionmark.circle", [item("Check for Updates…", #selector(toggleItem(_:)), tag: "checkForUpdates", enabled: s.canUpdate),
+                                                    toggle("Check Every Day", "checksDaily", s.checksDaily, enabled: s.canUpdate),
+                                                    .separator(),
+                                                    item("Report a Bug…", #selector(reportItem(_:))),
                                                     item("About PeekNotch", #selector(aboutItem(_:)))]),
                 .separator(),
                 icon("rectangle.portrait.and.arrow.right", item("Quit PeekNotch", #selector(quitItem(_:)), key: "q"))]
@@ -654,6 +662,10 @@ final class MenuPanelViewController: NSViewController {
             limitsView.show(limits)
             addToNow(limitsView)
         }
+        if let line = updateLine() {
+            updateView.show(line)
+            addToNow(updateView)
+        }
         addToNow(footer())
         if !nowView.isHidden { fitSize() }
     }
@@ -669,7 +681,10 @@ final class MenuPanelViewController: NSViewController {
         // So does the first answer about Claude's limits.
         let limits = limits()
         limitsView.show(limits)
-        if !sessionList.update(sessions) || limits.isEmpty != (limitsView.superview == nil) { rebuildNow() }
+        let line = updateLine()
+        if let line { updateView.show(line) }
+        if !sessionList.update(sessions) || limits.isEmpty != (limitsView.superview == nil)
+            || (line == nil) != (updateView.superview == nil) { rebuildNow() }
     }
 
     private func emptyState() -> NSView {

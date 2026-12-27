@@ -10,9 +10,10 @@ import PackageDescription
 let package = Package(
     name: "PiStatusBar",
     platforms: [.macOS(.v13)],
+    dependencies: [.package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.11.1")], // updates
     // The extension tests and their fixtures are plain Node files, not Swift.
     targets: [
-        .target(name: "PiStatusBarKit"),
+        .target(name: "PiStatusBarKit", dependencies: [.product(name: "Sparkle", package: "Sparkle")]),
         .executableTarget(name: "PiStatusBar", dependencies: ["PiStatusBarKit"]),
         // The path is lowercase to match the folder that already holds the
         // Node tests; macOS would not notice, a case-sensitive checkout would.

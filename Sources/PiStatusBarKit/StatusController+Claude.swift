@@ -56,6 +56,7 @@ extension StatusController {
         let now = Date().timeIntervalSince1970
         if claudeHasRun, showLimits { usage.tick(now: now, watched: notch.isOpen || panelIsOpen) }
         notch.limits = usage.limits
+        notch.update = updates.state
         // The news waits for someone to see it: a reset is often at night.
         guard !resets.isEmpty, notch.ask == nil, notch.guide == nil, !panelIsOpen, userIsHere() else { return }
         let (title, text) = ClaudeLimits.news(resets)

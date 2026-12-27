@@ -39,6 +39,20 @@ jobs:
       - name: Verify the app bundle still matches its signature
         run: codesign --verify --deep --strict "build/PeekNotch.app"
 
+      # The app only installs an update signed with this key. It goes from the
+      # secret through a pipe and is never written to a file.
+      - name: Sign the update feed
+        env:
+          SPARKLE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          V="${GITHUB_REF_NAME#v}"
+          if [ -z "${SPARKLE_KEY:-}" ]; then
+            echo "::error::SPARKLE_PRIVATE_KEY secret is not set (the private half of UPDATE_KEY in build.sh)"
+            exit 1
+          fi
+          printf '%s' "$SPARKLE_KEY" | ./scripts/appcast.sh "$V"
+
       # A draft holds the assets without exposing the version, so the cask
       # below can point at files that already exist.
       - name: Create draft release
@@ -52,10 +66,10 @@ jobs:
           # step never gets a chance to finish.
           if gh release view "v$V" >/dev/null 2>&1; then
             gh release upload "v$V" --clobber \
-              "build/PeekNotch-$V.dmg" "build/PeekNotch-$V.dmg.sha256"
+              "build/PeekNotch-$V.dmg" "build/PeekNotch-$V.dmg.sha256" build/appcast.xml
           else
             gh release create "v$V" --draft --generate-notes --title "$V" \
-              "build/PeekNotch-$V.dmg" "build/PeekNotch-$V.dmg.sha256"
+              "build/PeekNotch-$V.dmg" "build/PeekNotch-$V.dmg.sha256" build/appcast.xml
           fi
 
       # The tap repo gets the rendered cask. TAP_TOKEN is a PAT with contents

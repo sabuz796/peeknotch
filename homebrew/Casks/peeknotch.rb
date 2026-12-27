@@ -11,6 +11,7 @@ cask "peeknotch" do
   desc "Shows what your coding agents are doing, in the notch or menu bar"
   homepage "https://github.com/sabuz796/peeknotch"
 
+  auto_updates true
   depends_on macos: :ventura
 
   app "PeekNotch.app"

@@ -57,6 +57,7 @@ final class StatusController: NSObject {
     var installed = StatusController.findInstalled(), installedAt = Date()
     var seen: Set<SessionSource> = [] // had a session since launch
     var hidden: Set<SessionSource> = [] // turned off in the menu
+    let updates = Updater()
     var needsReady = true // no session yet, and not yet said how to start one
     var showLimits = true, showConfetti = true
     var panelPopover: NSPopover?
@@ -73,11 +74,13 @@ final class StatusController: NSObject {
                          notch: self.notch.isOn,
                          permission: self.cues.permissionEnabled, finish: self.cues.doneEnabled,
                          installed: self.installed, followed: self.followed, limits: self.showLimits, confetti: self.showConfetti,
+                         canUpdate: self.updates.canCheck, checksDaily: self.updates.checksDaily,
                          touchBar: TouchBarHardware.present
                              ? .init(on: self.touchBar.isOn, showText: self.touchBarShowText,
                                      showTimer: self.touchBarShowTimer)
                              : nil)
         }
+        vc.updateLine = { [weak self] in self?.updates.state.line }
         vc.guideClicked = { [weak self] in self?.act(on: $0) }
         vc.toggled = { [weak self] key in self?.toggleByKey(key) }
         // Read the session at click time: a failed focus makes the extension
@@ -178,6 +181,7 @@ final class StatusController: NSObject {
             guard let self else { return }
             self.resets += kinds.filter { !self.resets.contains($0) }
         }
+        notch.guideEnded = { [weak self] in self?.updates.closeCard() }
         notch.guideClicked = { [weak self] in self?.act(on: $0) }
         notch.claudeRequested = { [weak self] in self?.openClaude() }
         notch.dashboardRequested = { [weak self] in self?.showDashboard() }
@@ -201,6 +205,13 @@ final class StatusController: NSObject {
         // A new launch voids a prior explicit Quit.
         try? FileManager.default.removeItem(atPath: quitIntentPath)
         ensureExtensionInstalled()
+        updates.changed = { [weak self] in
+            guard let self else { return }
+            self.refreshGuide()
+            self.refreshNotch()
+            if self.panelIsOpen { self.menuPanel.refreshSessions(self.panelSessions()) }
+        }
+        updates.start()
         // Warm the dashboard cache in the background so the first open renders
         // real numbers instead of the empty snapshot.
         followAgents()
@@ -353,8 +364,8 @@ final class StatusController: NSObject {
             notNeededSince = nil
             return
         }
-        // So does the card that says how to begin, and a Mac with nothing to follow.
-        if notch.guide != nil || followed.isEmpty {
+        // So does the card that says how to begin, an update under way, and a Mac with nothing to follow.
+        if notch.guide != nil || updates.state.isBusy || followed.isEmpty {
             notNeededSince = nil
             setAway(false)
             return

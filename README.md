@@ -92,8 +92,9 @@ open "/Applications/PeekNotch.app"
 The first launch copies the Pi extension into `~/.pi/agent/extensions/pi-statusbar.ts`. From then on
 Pi loads it automatically, and the bot appears whenever a Pi session is running.
 
-Nothing is uploaded and nothing is downloaded. The app only reads and writes small files in your own
-home folder.
+No session data is uploaded. The app goes online for one thing: once a day it asks GitHub whether there is a
+new version, and it downloads one only when you click **Update**. The app only reads and writes small
+files in your own home folder.
 
 ## Uninstall
 
@@ -153,7 +154,8 @@ The **⋯** button opens a short menu with the settings and app actions. A click
 - **Sounds**: **When Waiting** and **When Done**, two optional notification sounds. Turning one on
   plays it once, so you hear what you chose.
 - **Open at Login** starts the app with your Mac (off by default). Pi starts the app by itself; Claude does not.
-- **Help**: **Report a Bug…** and **About PeekNotch**.
+- **Help**: **Check for Updates…**, **Check Every Day** (on; turn it off and the app never goes online by itself),
+  **Report a Bug…** and **About PeekNotch**.
 - **Quit PeekNotch**: closes the app. The extension will not bring it back until a new Pi session
   starts.
 
@@ -232,8 +234,8 @@ list. If the number of words changes, update the count in `testSpinnerWordListIs
 
 ## How it works
 
-Two small programs, talking through files. No server, no ports. The app itself never goes online; for
-Claude's limits it runs the `claude` command, which asks Anthropic.
+Two small programs, talking through files. No server, no ports. The app itself goes online only for
+its own updates; for Claude's limits it runs the `claude` command, which asks Anthropic.
 
 ```
   Pi (running your agent)
@@ -327,6 +329,7 @@ land untested.
 | `Sources/PiStatusBarKit/RunProcess.swift` | Running a command with a time limit and collecting what it prints |
 | `Sources/PiStatusBarKit/SpinnerWords.swift` | The words shown while Pi thinks, one per line; edit the list to change them |
 | `Sources/PiStatusBarKit/Bot/` | The menu bar bot: its motion (`BotEngine`), its shape (`BotShape`) and the view (`BotView`); `AnimatedView` stops any mark nobody can see |
+| `Sources/PiStatusBarKit/Updates/` | Updates: `Updater` drives Sparkle, `UpdateState` holds what the cards and the line say |
 | `Sources/PiStatusBarKit/Orbs/` | The orb on each session row: `OrbCore` is Thinking Orbs, unchanged, and `OrbView` draws it |
 | `Sources/PiStatusBarKit/Notch/` | The notch bar: its rules (`NotchRules`), its window (`NotchController`) and its contents (`NotchView`) |
 | `Sources/PiStatusBarKit/Claude/` | Reading Claude's session files (`ClaudeSessions`) and limits (`ClaudeUsage`), the two bars (`ClaudeLimitsView`) and the confetti |
@@ -338,6 +341,7 @@ land untested.
 | `extensions/pi-statusbar.ts` | The Pi extension that writes the session files and holds risky commands |
 | `tools/AppIcon/main.swift` | Renders `images/app-icon.svg` into an `.iconset`; `build.sh` makes the `.icns` |
 | `tests/` | The package tests, their session fixtures, the extension state machine and the permission gate |
+| `scripts/appcast.sh` | Writes and signs `appcast.xml`, the feed the app checks for updates |
 | `scripts/check.sh` | The checks CI runs: build, tests, typecheck, schema/docs checks |
 | `.githooks/pre-commit` | Staged whitespace and shell syntax check |
 | `CODING_STANDARDS.md` | Review rules for this repo |
@@ -352,9 +356,21 @@ git tag v0.1.0 && git push origin v0.1.0
 ```
 
 The Release workflow then runs the tests, builds the app, writes a `.dmg` and its SHA-256, verifies
-the app signature, and publishes them as a GitHub release. `PISTATUS_VERSION=0.1.0 ./build.sh`
+the app signature, and publishes them as a GitHub release, with the signed update feed that installed
+apps check. Name the version in `CHANGELOG.md` first: its first lines are what the update card shows.
+`PISTATUS_VERSION=0.1.0 ./build.sh`
 overrides the version by hand for a local build. CI runs `./scripts/check.sh` on every push to
 `main`, then builds the app and verifies its signature.
+
+**The update key.** An app only installs an update signed with your private key, so do this once:
+
+1. `.build/artifacts/sparkle/Sparkle/bin/generate_keys` makes the key, keeps it in your Keychain and
+   prints the public half. Put that in `build.sh` as `UPDATE_KEY`.
+2. The same command with `-x <file>` exports the private half. Add it to the repository's secrets as
+   `SPARKLE_PRIVATE_KEY`, keep a copy somewhere safe, such as a password manager, and delete the file.
+
+Never commit the private half. If it is lost, installed apps cannot update any more and people have to
+install the next version by hand.
 
 **House rules.** `AGENTS.md` is the project map; `CODING_STANDARDS.md` is what
 reviews enforce.
@@ -367,6 +383,8 @@ Issues and pull requests are welcome. CI runs `./scripts/check.sh`; run it befor
 
 The bot's behaviour is modelled on [Grok Bot](https://grokbot.yin.wiki/) (MIT). The keyframes,
 timings and shape are our own.
+
+Updates are done by [Sparkle](https://sparkle-project.org/) (MIT, [license](licenses/sparkle.txt)).
 
 The orbs on the session rows are [Thinking Orbs](https://www.thinkingorbs.com/) by
 [Yogesh](https://github.com/yogesharc/thinking-orbs) (MIT, [license](licenses/thinking-orbs.txt)).

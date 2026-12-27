@@ -66,6 +66,11 @@ final class NotchTests: XCTestCase {
                        CGRect(x: 520, y: 776, width: 400, height: 124))
         XCTAssertEqual(NotchRules.frame(screen: screen, barHeight: 32, notchWidth: 200, hasCount: false, openHeight: nil),
                        CGRect(x: 580, y: 868, width: 280, height: 32), "40 pt on each side of a real notch")
+        func arrow(notch: CGFloat, count: Bool) -> CGFloat {
+            NotchRules.frame(screen: screen, barHeight: 32, notchWidth: notch, hasCount: count, hasArrow: true, openHeight: nil).width
+        }
+        XCTAssertEqual([arrow(notch: 0, count: false), arrow(notch: 0, count: true)], [88, 114], "room for the arrow of an update")
+        XCTAssertEqual([arrow(notch: 200, count: false), arrow(notch: 200, count: true)], [280, 324])
         XCTAssertEqual(NotchRules.frame(screen: screen, barHeight: 32, notchWidth: 220, hasCount: false, openHeight: 100),
                        CGRect(x: 503, y: 768, width: 434, height: 132), "open: 107 pt on each side")
     }

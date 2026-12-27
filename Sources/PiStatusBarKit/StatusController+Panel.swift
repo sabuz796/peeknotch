@@ -118,6 +118,10 @@ extension StatusController {
         case "openAtLogin":
             toggleOpenAtLogin() // macOS keeps this one
             return
+        case "checkForUpdates": return updates.check()
+        case "checksDaily": // Sparkle keeps this one
+            updates.checksDaily.toggle()
+            return
         case "claudeLimits":
             showLimits.toggle()
             on = showLimits

@@ -109,8 +109,10 @@ enum NotchRules {
     // is one, or the wider countdown to Claude's next limit. Around a real notch the two sit on either side;
     // open, there is room for the Dashboard button beside it.
     static func frame(screen: CGRect, barHeight: CGFloat, notchWidth: CGFloat, hasCount: Bool, isWide: Bool = false,
-                      openHeight: CGFloat?) -> CGRect {
-        let closed = notchWidth > 0 ? notchWidth + (isWide ? 150 : 80) : isWide ? 124 : hasCount ? 90 : 64
+                      hasArrow: Bool = false, openHeight: CGFloat?) -> CGRect {
+        var closed = notchWidth > 0 ? notchWidth + (isWide ? 150 : 80) : isWide ? 124 : hasCount ? 90 : 64
+        // The arrow of an update. Alone it fits where the count would be beside a real notch.
+        if hasArrow { closed += notchWidth == 0 ? 24 : hasCount ? 44 : 0 }
         let width = openHeight == nil ? closed : max(openWidth, notchWidth + 214)
         let height = barHeight + (openHeight ?? 0)
         return CGRect(x: (screen.midX - width / 2).rounded(), y: screen.maxY - height, width: width, height: height)

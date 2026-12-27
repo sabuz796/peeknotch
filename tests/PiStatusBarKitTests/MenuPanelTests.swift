@@ -294,7 +294,10 @@ final class MenuPanelTests: XCTestCase {
         XCTAssertEqual(sub("Claude Limits"), ["Show Limits", "✓ (Confetti at Reset)"])
         XCTAssertEqual(sub("Touch Bar"), ["Show in Touch Bar", "✓ (Show Activity Text)", "(Show Timer)"])
         XCTAssertEqual(sub("Sounds"), ["✓ When Waiting", "When Done"])
-        XCTAssertEqual(sub("Help"), ["Report a Bug…", "About PeekNotch"])
+        XCTAssertEqual(sub("Help"), ["(Check for Updates…)", "(Check Every Day)", "-", "Report a Bug…", "About PeekNotch"], "a copy without the key")
+        (settings.canUpdate, settings.checksDaily) = (true, true)
+        XCTAssertEqual(lines(panel.settingsMenu().item(withTitle: "Help")?.submenu),
+                       ["Check for Updates…", "✓ Check Every Day", "-", "Report a Bug…", "About PeekNotch"])
         XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem && $0.image == nil }.map(\.title), [], "each symbol exists")
 
         settings.notch = false

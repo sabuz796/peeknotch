@@ -19,6 +19,7 @@ final class NotchController: NSObject {
     private(set) var guide: Guide? // nothing to show yet, and how to begin
     private(set) var done: NotchRules.Card? // a turn just finished
     var limits: [ClaudeLimit] = [] // shown with the next update
+    var update = UpdateState() // as well
     private var shownAt: TimeInterval = 0
     private var target: NSRect = .zero
     private var picked: String? // the session whose card was opened from the list
@@ -30,6 +31,7 @@ final class NotchController: NSObject {
     var dashboardRequested: () -> Void = {}
     var claudeRequested: () -> Void = {}
     var guideClicked: (Guide.Button) -> Void = { _ in }
+    var guideEnded: () -> Void = {} // by itself
     var settingsRequested: () -> Void = {}
     var popUp: (NSMenu, NSPoint) -> Void = { $0.popUp(positioning: nil, at: $1, in: nil) }
     var card: (String) -> NotchRules.Card? = { _ in nil }
@@ -61,6 +63,7 @@ final class NotchController: NSObject {
                 if button == .ok || button == .login { self?.show(guide: nil) }
                 self?.guideClicked(button)
             }
+            content.updateLine.clicked = { [weak self] in self?.guideClicked($0) }
             content.settingsClicked = { [weak self] in self?.settingsRequested() }
             render(animated: false)
             panel.orderFrontRegardless()
@@ -128,6 +131,7 @@ final class NotchController: NSObject {
         let now = Date().timeIntervalSince1970
         content.show(rows, claudeBackAt: ClaudeLimits.backAt(limits, now: now), now: now)
         content.show(limits, now: now)
+        content.show(update)
         content.show(done ?? shown.flatMap(card), ask: ask, waiting: waiting)
         layout(animated: animated)
     }
@@ -157,7 +161,7 @@ final class NotchController: NSObject {
     // Not under the mouse, which is on something else, nor over a question or
     // news. Leaving it closes it; until then the mouse holds it open.
     func finish(_ card: NotchRules.Card) {
-        guard isOn, ask == nil, !hasNews, !isCovered, !isHovered else { return }
+        guard isOn, ask == nil, guide == nil, !hasNews, !isCovered, !isHovered else { return }
         done = card
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(dropDone), object: nil)
         perform(#selector(dropDone), with: nil, afterDelay: 30)
@@ -169,8 +173,8 @@ final class NotchController: NSObject {
         render(animated: true)
     }
 
-    // The welcome stays until something is installed. The one that says what to
-    // start goes by itself, unless the mouse is on it.
+    // The one that says what to start goes by itself, unless the mouse is on it.
+    // The welcome stays until something is installed.
     func show(guide new: Guide?) {
         guard isOn, new != guide else { return }
         guide = new
@@ -178,12 +182,20 @@ final class NotchController: NSObject {
         if let new {
             hasNews = false
             content.show(guide: new)
-            if !new.isWelcome { perform(#selector(guideIsOver), with: nil, afterDelay: 10) }
+            if !new.stays { perform(#selector(guideIsOver), with: nil, afterDelay: 10) }
         }
         render(animated: true)
     }
-    @objc private func guideIsOver() { if !isHovered { show(guide: nil) } }
-    private func dropReady() { if guide?.isWelcome == false { guide = nil } }
+    @objc private func guideIsOver() {
+        guard !isHovered else { return }
+        dropReady()
+        render(animated: true)
+    }
+    private func dropReady() {
+        guard guide?.stays == false else { return }
+        guide = nil
+        guideEnded()
+    }
 
     // MARK: hover
 
@@ -265,7 +277,7 @@ final class NotchController: NSObject {
         let capsule = notch == 0 && !isOpen
         if notch == 0 { bar = NotchRules.capsuleHeight(menuBar: screen.frame.maxY - screen.visibleFrame.maxY) }
         content.room = screen.frame.maxY - bar - screen.visibleFrame.minY
-        content.setOpen(isOpen, hovered: isHovered, news: hasNews || guide != nil, done: done != nil, capsule: capsule, barHeight: bar)
+        content.setOpen(isOpen, hovered: isHovered, news: ask == nil && (hasNews || guide != nil), done: done != nil, capsule: capsule, barHeight: bar)
         settle()
         // Over a full-screen app only when it opens by itself.
         let spaces: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
@@ -273,7 +285,7 @@ final class NotchController: NSObject {
         if panel.collectionBehavior != wanted { panel.collectionBehavior = wanted }
 
         let frame = NotchRules.frame(screen: screen.frame, barHeight: bar, notchWidth: notch,
-                                     hasCount: !content.count.stringValue.isEmpty, isWide: content.countsDown,
+                                     hasCount: !content.count.stringValue.isEmpty, isWide: content.countsDown, hasArrow: update.hasArrow,
                                      openHeight: isOpen ? content.openHeight : nil)
         guard frame != target else { return }
         target = frame

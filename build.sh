@@ -12,6 +12,19 @@ VERSION="${VERSION:-0.0.0}"
 # Monotonic integer for update checks; a rebuild of the same commit keeps its number.
 BUILD="${PISTATUS_BUILD:-$(git rev-list --count HEAD 2>/dev/null || echo 0)}"
 
+# The public half of the key that signs updates. The private half stays in the
+# maintainer's Keychain and in the repository's secrets, never in a file here.
+# Without it the app cannot check an update, and does not look for one.
+UPDATE_KEY=""
+UPDATE_PLIST=""
+if [[ -n "$UPDATE_KEY" ]]; then
+  UPDATE_PLIST="
+  <key>SUPublicEDKey</key><string>$UPDATE_KEY</string>
+  <key>SUFeedURL</key><string>https://github.com/sabuz796/peeknotch/releases/latest/download/appcast.xml</string>
+  <key>SUEnableAutomaticChecks</key><true/>
+  <key>SUVerifyUpdateBeforeExtraction</key><true/>"
+fi
+
 # Cleanup intermediate files on exit
 ICON_TOOL=""
 cleanup() { rm -f ${ICON_TOOL:+"$ICON_TOOL"}; }
@@ -40,6 +53,16 @@ if [[ -z "$BIN_SRC" ]]; then
 fi
 vtool -set-build-version macos 13.0 "$SDK_VERSION" -replace -output "$BIN" "$BIN_SRC"
 
+# Sparkle installs the updates. Its XPC services are for sandboxed apps and the
+# headers for compilers; this app needs neither.
+SPARKLE="$APP/Contents/Frameworks/Sparkle.framework"
+mkdir -p "$APP/Contents/Frameworks"
+ditto .build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework "$SPARKLE"
+for part in XPCServices Headers PrivateHeaders Modules; do
+  rm -rf "$SPARKLE/$part" "$SPARKLE/Versions/B/$part"
+done
+install_name_tool -add_rpath @executable_path/../Frameworks "$BIN"
+
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -55,7 +78,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleIconName</key><string>AppIcon</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
-  <key>LSUIElement</key><true/>
+  <key>LSUIElement</key><true/>$UPDATE_PLIST
 </dict>
 </plist>
 PLIST
@@ -64,8 +87,8 @@ PLIST
 mkdir -p "$APP/Contents/Resources"
 cp extensions/pi-statusbar.ts "$APP/Contents/Resources/pi-statusbar.ts"
 
-# The notice the Thinking Orbs license asks every copy to carry.
-cp licenses/thinking-orbs.txt "$APP/Contents/Resources/"
+# The notices the Thinking Orbs and Sparkle licenses ask every copy to carry.
+cp licenses/thinking-orbs.txt licenses/sparkle.txt "$APP/Contents/Resources/"
 
 # Real language and model marks. Vector SVG, loaded straight by AppKit, no conversion step.
 for marks in languages models; do
@@ -84,7 +107,9 @@ iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 rm -rf "$ICONSET"
 
 xattr -cr "$APP"
-# A failed signature must fail the build, not ship an unsigned app.
+# A failed signature must fail the build, not ship an unsigned app. Inside out:
+# the app's signature covers the framework's.
+codesign --force --sign - "$SPARKLE"
 codesign --force --sign - "$APP"
 echo "Built $APP"
 

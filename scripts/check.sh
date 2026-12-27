@@ -56,6 +56,7 @@ node tests/extension.test.mjs
 node --test --test-timeout=20000 --test-force-exit tests/permission.test.mjs
 echo "== shell syntax"
 bash -n build.sh
+bash -n scripts/appcast.sh
 echo "== whitespace"
 git diff HEAD --check
 docs_checks

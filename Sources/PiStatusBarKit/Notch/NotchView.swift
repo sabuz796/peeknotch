@@ -43,6 +43,11 @@ final class NotchView: NSView {
     let limits = ClaudeLimitsView()
     let news = NSStackView() // a Claude limit started over, or how to begin
     let guideButtons = GuideButtons()
+    let progress = ProgressBar()
+    let updateLine = UpdateLineView() // below the sessions
+    let arrow = NSImageView() // an update waits
+    private let ear = NSStackView()
+    private var hasUpdate = false, hasArrow = false
     let openClaude = NotchButton("Open Claude", fill: .white, text: .black)
     let dismiss = NotchButton("OK", fill: NSColor(white: 0.2, alpha: 1), text: .white)
     private(set) var countsDown = false
@@ -88,7 +93,13 @@ final class NotchView: NSView {
         let strip = NotchStrip(except: [back, dashboard]) { [weak self] in self?.settingsClicked() }
         strip.translatesAutoresizingMaskIntoConstraints = false
         mark.translatesAutoresizingMaskIntoConstraints = false
-        [settings, mark, back, dashboard, count].forEach(strip.addSubview)
+        ear.spacing = 5
+        ear.translatesAutoresizingMaskIntoConstraints = false
+        [count, arrow].forEach(ear.addArrangedSubview)
+        arrow.image = UpdateLineView.arrow(size: 14)
+        arrow.contentTintColor = .white
+        arrow.setAccessibilityLabel("An update is available")
+        [settings, mark, back, dashboard, ear].forEach(strip.addSubview)
         body.orientation = .vertical
         body.alignment = .centerX
         body.spacing = 6
@@ -98,11 +109,11 @@ final class NotchView: NSView {
         buildSession()
         buildQuestion()
         buildNews()
-        for v in [news, header, session, question, listBox, empty, limits] as [NSView] { body.addArrangedSubview(v) }
+        for v in [news, header, session, question, listBox, empty, limits, updateLine] as [NSView] { body.addArrangedSubview(v) }
         [strip, body].forEach(addSubview)
         stripHeight = strip.heightAnchor.constraint(equalToConstant: 24)
         markLeading = mark.leadingAnchor.constraint(equalTo: strip.leadingAnchor)
-        countTrailing = count.trailingAnchor.constraint(equalTo: strip.trailingAnchor)
+        countTrailing = ear.trailingAnchor.constraint(equalTo: strip.trailingAnchor)
         setMargins(capsule: false, animated: false)
         NSLayoutConstraint.activate([
             strip.topAnchor.constraint(equalTo: topAnchor),
@@ -124,13 +135,14 @@ final class NotchView: NSView {
             dashboard.trailingAnchor.constraint(equalTo: strip.trailingAnchor, constant: -8),
             dashboard.centerYAnchor.constraint(equalTo: strip.centerYAnchor),
             countTrailing,
-            count.centerYAnchor.constraint(equalTo: strip.centerYAnchor),
+            ear.centerYAnchor.constraint(equalTo: strip.centerYAnchor),
             body.topAnchor.constraint(equalTo: strip.bottomAnchor),
             body.centerXAnchor.constraint(equalTo: centerXAnchor),
             body.widthAnchor.constraint(equalToConstant: NotchRules.openWidth),
             listBox.widthAnchor.constraint(equalTo: body.widthAnchor),
             header.widthAnchor.constraint(equalTo: body.widthAnchor),
             limits.widthAnchor.constraint(equalTo: body.widthAnchor),
+            updateLine.widthAnchor.constraint(equalTo: body.widthAnchor),
             news.widthAnchor.constraint(equalToConstant: Self.inner),
             session.widthAnchor.constraint(equalToConstant: Self.inner),
             question.widthAnchor.constraint(equalToConstant: Self.inner),
@@ -168,12 +180,14 @@ final class NotchView: NSView {
         back.isHidden = session.isHidden || !many || !hovered
         dashboard.isHidden = !hovered || asking // a question comes first
         count.isHidden = !dashboard.isHidden // it takes the count's place; the sessions below say the same
+        arrow.isHidden = !hasArrow || open
         [settings, dashboard].forEach { $0.findMouse() }
         // Beside a question the list is there for the other sessions.
         list.isHidden = isNews || !hovered || !(asking ? many : card == nil && !none)
         listBox.isHidden = list.isHidden
         empty.isHidden = isNews || !hovered || asking || card != nil || !none
         limits.isHidden = isNews || !hovered || asking || !hasLimits
+        updateLine.isHidden = isNews || !hovered || asking || !hasUpdate
     }
 
     // The closed capsule keeps the bot away from its edges; beside a real notch
@@ -186,6 +200,11 @@ final class NotchView: NSView {
     func show(_ limits: [ClaudeLimit], now: Double) {
         hasLimits = !limits.isEmpty
         self.limits.show(limits, now: now)
+    }
+
+    func show(_ update: UpdateState) {
+        (hasUpdate, hasArrow) = (update.line != nil, update.hasArrow)
+        if let line = update.line { updateLine.show(line) }
     }
 
     func show(_ rows: [MenuPanelViewController.SessionRow], claudeBackAt: Double? = nil, now: Double = 0) {
@@ -315,15 +334,18 @@ final class NotchView: NSView {
     func showNews(title: String, text: String) {
         newsTitle.stringValue = title
         newsText.stringValue = text
-        (newsButtons.isHidden, guideButtons.isHidden) = (false, true)
+        (newsButtons.isHidden, guideButtons.isHidden, progress.isHidden) = (false, true, true)
+        newsText.isHidden = text.isEmpty
         openClaude.isHidden = NSWorkspace.shared.urlForApplication(withBundleIdentifier: claudeAppID) == nil
     }
 
     func show(guide: Guide) {
         newsTitle.stringValue = guide.title
         newsText.stringValue = guide.text
+        newsText.isHidden = guide.text.isEmpty
         guideButtons.show(guide.buttons)
-        (newsButtons.isHidden, guideButtons.isHidden) = (true, false)
+        (newsButtons.isHidden, guideButtons.isHidden, progress.isHidden) = (true, false, guide.progress == nil)
+        progress.percent = guide.progress ?? 0
     }
 
     private func buildNews() {
@@ -336,7 +358,9 @@ final class NotchView: NSView {
         newsText.preferredMaxLayoutWidth = Self.inner
         [openClaude, dismiss].forEach(newsButtons.addArrangedSubview)
         newsButtons.spacing = 8
-        for v in [newsTitle, newsText, newsButtons, guideButtons] as [NSView] { news.addArrangedSubview(v) }
+        for v in [newsTitle, newsText, progress, newsButtons, guideButtons] as [NSView] { news.addArrangedSubview(v) }
+        news.setCustomSpacing(12, after: progress)
+        progress.widthAnchor.constraint(equalTo: news.widthAnchor).isActive = true
         news.setCustomSpacing(12, after: newsText)
         for b in [openClaude, dismiss] {
             b.target = self

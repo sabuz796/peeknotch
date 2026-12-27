@@ -1,23 +1,26 @@
 import Cocoa
 
 // What to tell someone with no session: to install Pi or Claude Code, or to
-// start the one they have. Without it the app would only leave again.
+// start the one they have. Without it the app would only leave again. An update
+// uses the same card.
 struct Guide: Equatable {
     enum Button: String {
         case getPi = "Get Pi", getClaude = "Get Claude Code", quit = "Quit", login = "Open at Login", ok = "OK"
+        case update = "Update", install = "Install and Relaunch", relaunch = "Relaunch", later = "Later", cancel = "Cancel", retry = "Try Again"
     }
     let title: String, text: String, buttons: [Button]
-    var isWelcome: Bool { buttons.contains(.quit) } // stays until something is installed
+    var stays = true // until a click, not only for ten seconds
+    var progress: Int? // percent
+    var isWelcome: Bool { buttons.contains(.quit) }
+}
 
+extension Guide {
     init(followed: Set<SessionSource>) {
         guard !followed.isEmpty else {
-            (title, buttons) = ("Welcome to PeekNotch", [.getPi, .getClaude, .quit])
-            text = "I show your Pi and Claude Code sessions up here. Install one of them to begin."
+            self.init(title: "Welcome to PeekNotch", text: "I show your Pi and Claude Code sessions up here. Install one of them to begin.",
+                      buttons: [.getPi, .getClaude, .quit])
             return
         }
-        title = "Ready"
-        // Pi starts this app by itself, Claude does not.
-        buttons = followed == [.pi] ? [.ok] : [.login, .ok]
         let what: String
         switch followed {
         case [.pi]: what = "Start Pi in your terminal"
@@ -27,18 +30,22 @@ struct Guide: Equatable {
             let names = SessionSource.allCases.filter(followed.contains).map { $0 == .claudeApp ? "the Claude app" : $0.title }
             what = "Start " + names.dropLast().joined(separator: ", ") + " or " + names[names.count - 1]
         }
-        text = what + " and I’ll appear."
+        // Pi starts this app by itself, Claude does not.
+        self.init(title: "Ready", text: what + " and I’ll appear.", buttons: followed == [.pi] ? [.ok] : [.login, .ok], stays: false)
     }
 }
 
 final class GuideButtons: NSStackView {
     var clicked: (Guide.Button) -> Void = { _ in }
 
+    // The same buttons stay in place: new ones between mouse down and up would
+    // lose the click.
     func show(_ choices: [Guide.Button]) {
+        guard choices.map(\.rawValue) != arrangedSubviews.compactMap({ ($0 as? NotchButton)?.label }) else { return }
         spacing = 8
         arrangedSubviews.forEach { $0.removeFromSuperview() }
         for choice in choices {
-            let grey = choice == .quit || (choice == .ok && choices.count > 1)
+            let grey = [.quit, .later, .cancel].contains(choice) || (choice == .ok && choices.count > 1)
             let b = NotchButton(choice.rawValue, fill: grey ? NSColor(white: 0.2, alpha: 1) : .white, text: grey ? .white : .black)
             b.target = self
             b.action = #selector(click(_:))
@@ -74,11 +81,13 @@ extension StatusController {
     }
 
     func refreshGuide() {
-        guard sessions.isEmpty else {
-            needsReady = false // closing it later is no reason to explain
-            notch.show(guide: nil)
+        if !sessions.isEmpty { needsReady = false } // closing it later is no reason to explain
+        if let card = updates.state.card {
+            needsReady = false
+            notch.show(guide: card)
             return
         }
+        guard sessions.isEmpty else { return notch.show(guide: nil) }
         let guide = Guide(followed: followed)
         if guide.isWelcome {
             needsReady = true
@@ -89,8 +98,8 @@ extension StatusController {
             needsReady = false
             // After a login nobody asked for it.
             if notch.guide != nil || !opensAtLogin { notch.show(guide: guide) }
-        } else if notch.guide != nil {
-            notch.show(guide: guide)
+        } else {
+            notch.show(guide: notch.guide?.title == guide.title ? guide : nil)
         }
     }
 
@@ -100,7 +109,7 @@ extension StatusController {
         case .getClaude: open("https://claude.com/product/claude-code")
         case .quit: quit()
         case .login: if !opensAtLogin { toggleOpenAtLogin() }
-        case .ok: break
+        default: updates.click(button)
         }
     }
     private func open(_ address: String) { if let url = URL(string: address) { NSWorkspace.shared.open(url) } }
