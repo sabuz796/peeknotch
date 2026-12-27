@@ -221,7 +221,8 @@ final class SessionMarkView: NSView {
     }
 }
 
-// One row per live session. The panel's Now view and the notch show the same list.
+// One row per live session, the idle ones past the third behind one line. The
+// panel's Now view and the notch show the same list.
 final class SessionListView: NSStackView {
     typealias RowViews = (mark: SessionMarkView, name: NSTextField, activity: NSTextField,
                           elapsed: NSTextField, row: PanelHoverRow)
@@ -229,32 +230,84 @@ final class SessionListView: NSStackView {
     static let rowHeight: CGFloat = 44
     var focusRequested: (String) -> Void = { _ in }
     private(set) var sessionViews: [String: RowViews] = [:]
-    private(set) var sessionOrder: [String] = []
+    private(set) var sessionOrder: [String] = [] // the rows there are, so without the folded ones
+
+    // The line stays where it is and the rest opens below it: under a line that
+    // moved up, the bar would shrink away from the mouse and close.
+    let fold = PanelHoverRow()
+    static let foldHeight: CGFloat = 30
+    var isExpanded = false
+    var foldClicked: () -> Void = {} // show the rows again
+    private let foldText = panelLabel("", font: .systemFont(ofSize: 12), color: .secondaryLabelColor)
+    private let foldArrow = NSImageView()
+    private var above = 0, folded = 0
+    var height: CGFloat { CGFloat(sessionOrder.count) * Self.rowHeight + (folded > 0 ? Self.foldHeight : 0) }
 
     init() {
         super.init(frame: .zero)
         orientation = .vertical
         alignment = .leading
         spacing = 0
+        buildFold()
     }
     required init?(coder: NSCoder) { fatalError("not supported") }
+
+    // How many rows always show: all that work or wait, and idle ones up to
+    // three. A single row left over shows too; the line would save next to nothing.
+    static func above(_ sessions: [MenuPanelViewController.SessionRow]) -> Int {
+        let n = max(3, sessions.filter { $0.bot != .idle }.count)
+        return sessions.count > n + 1 ? n : sessions.count
+    }
 
     func rebuild(_ sessions: [MenuPanelViewController.SessionRow]) {
         arrangedSubviews.forEach { $0.removeFromSuperview() }
         sessionViews.removeAll()
-        sessionOrder = sessions.map { $0.id }
-        for s in sessions {
-            let row = sessionRow(s)
+        above = Self.above(sessions)
+        folded = sessions.count - above
+        let shown = isExpanded ? sessions : Array(sessions.prefix(above))
+        sessionOrder = shown.map { $0.id }
+        var views = shown.map(sessionRow)
+        if folded > 0 {
+            foldText.stringValue = "\(folded) more idle"
+            foldArrow.image = NSImage(systemSymbolName: isExpanded ? "chevron.up" : "chevron.down", accessibilityDescription: nil)
+            fold.setAccessibilityLabel("\(folded) more idle sessions")
+            fold.setAccessibilityExpanded(isExpanded)
+            views.insert(fold, at: above)
+        }
+        for row in views {
             addArrangedSubview(row)
             row.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
         }
     }
 
+    private func buildFold() {
+        fold.translatesAutoresizingMaskIntoConstraints = false
+        fold.activate = { [weak self] in
+            self?.isExpanded.toggle()
+            self?.foldClicked()
+        }
+        fold.setAccessibilityElement(true)
+        fold.setAccessibilityRole(.button)
+        foldArrow.translatesAutoresizingMaskIntoConstraints = false
+        foldArrow.symbolConfiguration = .init(pointSize: 9, weight: .semibold)
+        foldArrow.contentTintColor = .secondaryLabelColor
+        [foldText, foldArrow].forEach(fold.addSubview)
+        NSLayoutConstraint.activate([
+            fold.heightAnchor.constraint(equalToConstant: Self.foldHeight),
+            foldText.leadingAnchor.constraint(equalTo: fold.leadingAnchor, constant: 46), // under the names
+            foldText.centerYAnchor.constraint(equalTo: fold.centerYAnchor),
+            foldArrow.leadingAnchor.constraint(equalTo: foldText.trailingAnchor, constant: 5),
+            foldArrow.centerYAnchor.constraint(equalTo: fold.centerYAnchor),
+        ])
+    }
+
     // Name, activity text, mark, clock and focus hint move together, in place,
-    // on every tick. Returns false, changing nothing, when the sessions or
-    // their order differ: that needs a rebuild.
+    // on every tick. Returns false, changing nothing, when the sessions, their
+    // order or the fold differ: that needs a rebuild.
     func update(_ sessions: [MenuPanelViewController.SessionRow]) -> Bool {
-        guard sessions.map({ $0.id }) == sessionOrder else { return false }
+        let n = Self.above(sessions)
+        guard n == above, sessions.count - n == folded,
+              sessions.prefix(isExpanded ? sessions.count : n).map({ $0.id }) == sessionOrder else { return false }
         for s in sessions {
             guard let v = sessionViews[s.id] else { continue }
             v.mark.show(s.orb, badge: s.badge)
@@ -361,7 +414,7 @@ final class SessionListBox: NSScrollView {
     required init?(coder: NSCoder) { fatalError("not supported") }
 
     func fit(_ room: CGFloat) {
-        let height = min(CGFloat(list.sessionOrder.count) * SessionListView.rowHeight, max(SessionListView.rowHeight, room))
+        let height = min(list.height, max(SessionListView.rowHeight, room))
         if tall.constant != height { tall.constant = height }
     }
 }
@@ -472,6 +525,7 @@ final class MenuPanelViewController: NSViewController {
         }
         updateView.clicked = { [weak self] in self?.guideClicked($0) }
         sessionList.focusRequested = { [weak self] id in self?.focusSessionRequested(id) }
+        sessionList.foldClicked = { [weak self] in self?.rebuildNow() }
         view = container
         select(.now)
     }
@@ -480,6 +534,7 @@ final class MenuPanelViewController: NSViewController {
 
     func willShow() {
         _ = view
+        sessionList.isExpanded = false
         select(.now)
         // The footer reads today's numbers from the store; refresh them on open.
         store.refresh { [weak self] _ in self?.rebuildNow() }

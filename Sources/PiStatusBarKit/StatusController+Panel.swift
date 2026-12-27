@@ -91,7 +91,8 @@ extension StatusController {
             // Claude's names say little about where, and its rows which Claude.
             let project = s.source == .pi && r.name == SessionReading.shortName(s) ? "" : s.project
             let source = s.source == .pi ? "" : s.source == .claudeCLI ? "Claude CLI" : "Claude app"
-            return (bot, r.name, SessionReading.joined([source, project, r.sub], separator: " · "), r.elapsed, s.id, focusHint(s),
+            let rested = bot == .idle ? SessionReading.rested(since: s.ts, now: now) : ""
+            return (bot, r.name, SessionReading.joined([source, project, r.sub, rested], separator: " · "), r.elapsed, s.id, focusHint(s),
                     SessionReading.badge(bot, finishedAt: finishedAt[s.id], now: now),
                     SessionReading.orbState(of: r.effective, label: s.label), s.source != .pi)
         }

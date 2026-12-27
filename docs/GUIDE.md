@@ -23,7 +23,8 @@ With Reduce Motion on, it holds one still pose per state and only blinks.
 
 **The panel.** Click the bot in the menu bar, or move the mouse over the notch bar and click
 **Dashboard**. It has two views, **Now** and **Dashboard**. Now lists your live sessions, each with its own
-small orb (badge included) whose motion shows what that session is doing, its current step and how long the turn has run. Sessions waiting for you sort to the top. The last line
+small orb (badge included) whose motion shows what that session is doing, its current step and how long the turn has run. Sessions waiting for you sort to the top, and an
+idle one says how long it has rested, like **Idle · 2h**. The last line
 shows today's tokens and cost.
 
 The **⋯** button opens a short menu with the settings and app actions. A click on the bot in the notch bar opens the same menu:
@@ -58,6 +59,10 @@ outside to dismiss it. Once you have clicked inside it, ⌘D opens the Dashboard
 the same shape in its place on a Mac that does not. It shows the bot and the number of working sessions.
 Move the mouse over it to see every open session, also one you have not used yet, and click one to go straight
 to it, in its terminal or in the Claude app.
+
+Every session that works or waits for you is always in the list, here and in the panel. Idle ones fill it up to three rows, the latest first;
+the others are behind one line, like **3 more idle**. Click it to see them all, and again to fold them. They also fold when
+the bar or the panel closes.
 
 When a turn finishes, the bar opens by itself for 30 seconds, also over a full-screen app: only the
 finished session, with the start of Pi's reply, not the others. **Open Terminal** goes back to Pi, in whichever terminal it runs, and **Open Claude** to Claude Code, in its

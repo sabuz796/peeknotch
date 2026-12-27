@@ -177,4 +177,11 @@ enum SessionReading {
         let m = secs / 60, s = secs % 60
         return m > 0 ? "\(m)m \(s)s" : "\(s)s"
     }
+
+    // How long a session has rested, in its largest unit: "28m", "2h", "3d".
+    static func rested(since ts: Double, now: Double) -> String {
+        guard ts > 0 else { return "" }
+        let m = Int(now - ts) / 60
+        return m < 1 ? "just now" : m < 60 ? "\(m)m" : m < 1440 ? "\(m / 60)h" : "\(m / 1440)d"
+    }
 }

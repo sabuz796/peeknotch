@@ -486,16 +486,72 @@ final class NotchTests: XCTestCase {
         bar.setHovered(true)
         XCTAssertEqual(bar.view.listBox.height, 132, "all three")
         let rest = bar.view.openHeight - 132
+        bar.update(rows: rows(60), asks: [])
+        XCTAssertEqual(bar.view.listBox.height, 162, "three and the line")
+        bar.view.list.fold.activate?()
         for _ in 1...2 {
             bar.update(rows: rows(60), asks: [])
             XCTAssertEqual(bar.view.openHeight, bar.view.room, accuracy: 0.5, "a second tick changes nothing")
             XCTAssertEqual(bar.view.listBox.height, bar.view.room - rest, accuracy: 0.5)
         }
         bar.view.layoutSubtreeIfNeeded()
-        XCTAssertEqual(bar.view.list.frame.height, 2640, "every row is there to scroll to")
+        XCTAssertEqual(bar.view.list.frame.height, 2670, "every row and the line are there to scroll to")
         XCTAssertFalse(bar.view.limits.isHidden)
         bar.update(rows: rows(3), asks: [])
         XCTAssertEqual(bar.view.listBox.height, 132)
+    }
+
+    func testTheRestIsOneClickAwayAndFoldsWhenTheMouseLeaves() {
+        func rows(_ bots: BotState...) -> [MenuPanelViewController.SessionRow] { bots.enumerated().map { row("s\($0)", $1) } }
+        let (bar, _, _) = makeBar()
+        let v = bar.view, six = rows(.idle, .idle, .idle, .idle, .idle, .idle)
+        bar.mouse = { v.window.map { NSPoint(x: $0.frame.midX, y: $0.frame.midY) } ?? .zero }
+        bar.update(rows: six, asks: [])
+        bar.setHovered(true)
+        for _ in 1...2 {
+            for _ in 1...2 {
+                XCTAssertEqual(v.list.sessionOrder, ["s0", "s1", "s2"])
+                XCTAssertEqual(v.list.fold.accessibilityLabel(), "3 more idle sessions")
+                XCTAssertEqual(v.listBox.height, 162)
+                bar.update(rows: six, asks: [])
+            }
+            v.list.fold.activate?()
+            for _ in 1...2 {
+                XCTAssertEqual(v.list.sessionOrder, ["s0", "s1", "s2", "s3", "s4", "s5"])
+                XCTAssertTrue(v.list.arrangedSubviews[3] === v.list.fold, "the line stays under the mouse")
+                XCTAssertEqual(v.listBox.height, 294)
+                bar.update(rows: six, asks: [])
+            }
+            bar.setHovered(false)
+            bar.setHovered(true) // short again
+        }
+        v.list.fold.activate?()
+        v.list.fold.activate?()
+        XCTAssertEqual(v.list.sessionOrder.count, 3, "a second click folds it")
+
+        bar.update(rows: rows(.idle, .idle, .idle, .idle, .idle), asks: [])
+        XCTAssertEqual(v.list.fold.accessibilityLabel(), "2 more idle sessions")
+        bar.update(rows: rows(.working, .working, .working, .working, .idle, .idle), asks: [])
+        XCTAssertEqual(v.list.sessionOrder, ["s0", "s1", "s2", "s3"])
+        bar.update(rows: rows(.idle, .idle, .idle, .idle), asks: [])
+        XCTAssertEqual(v.list.sessionOrder.count, 4)
+        XCTAssertNil(v.list.fold.superview, "nothing to fold")
+        XCTAssertEqual(v.listBox.height, 176)
+    }
+
+    func testFoldingAScrolledListShowsItsTop() {
+        let (bar, _, _) = makeBar()
+        let v = bar.view, many = (0..<60).map { row("s\($0)", .idle) }
+        bar.mouse = { v.window.map { NSPoint(x: $0.frame.midX, y: $0.frame.midY) } ?? .zero }
+        bar.update(rows: many, asks: [])
+        bar.setHovered(true)
+        v.list.fold.activate?()
+        v.window?.layoutIfNeeded()
+        v.listBox.contentView.scroll(to: NSPoint(x: 0, y: 900))
+        XCTAssertEqual(v.listBox.contentView.bounds.minY, 900)
+        v.list.fold.activate?()
+        v.window?.layoutIfNeeded()
+        XCTAssertEqual(v.listBox.contentView.bounds.minY, 0)
     }
 
     func testTurnedOffItShowsAndAnswersNothing() {

@@ -40,7 +40,7 @@ final class MenuPanelTests: XCTestCase {
         let first = StatusController.panelRows(sessions, now: now)
         XCTAssertEqual(first.map(\.id), ["gamma", "alpha", "beta"])
         XCTAssertEqual(first.map(\.bot), [.waiting, .working, .idle])
-        XCTAssertEqual(first.map(\.activity), ["Awaiting input", "Discombobulating…", "Idle"])
+        XCTAssertEqual(first.map(\.activity), ["Awaiting input", "Discombobulating…", "Idle · just now"])
         XCTAssertEqual(first.map(\.elapsed), ["", "10s", ""])
 
         // Second tick, same files: alpha's heartbeat is past the 3 minute cap,
@@ -49,6 +49,7 @@ final class MenuPanelTests: XCTestCase {
         XCTAssertEqual(second.map(\.id), ["gamma", "beta", "alpha"])
         XCTAssertEqual(second.map(\.bot), [.waiting, .idle, .idle])
         XCTAssertEqual(second.map(\.elapsed), ["", "", ""])
+        XCTAssertEqual(second.map(\.activity), ["Awaiting input", "Idle · 3m", "Idle · 3m"])
     }
 
     // Open counts, used or not: Pi writes this file as it opens, Claude the other.
@@ -56,12 +57,12 @@ final class MenuPanelTests: XCTestCase {
         let pi = Session(json: ["state": "idle", "project": "shop", "ts": now - 2700, "pid": 4242, "started": false], id: "p")
         let claude = try XCTUnwrap(Session(claude: ["entrypoint": "cli", "status": "idle", "cwd": "/w/site", "pid": 4243,
                                                     "statusUpdatedAt": (now - 2800) * 1000], id: "1"))
-        let working = session("busy", "thinking", ts: now)
-        for at in [now, now + 60] {
+        for (at, piRest, claudeRest) in [(now, "45m", "46m"), (now + 3600, "1h", "1h")] {
+            let working = session("busy", "thinking", ts: at)
             let rows = StatusController.panelRows([pi, claude, working], now: at)
             XCTAssertEqual(rows.map(\.id), ["busy", "p", "claude-1"])
             XCTAssertEqual(rows.map(\.name), ["busy", "shop", "site"])
-            XCTAssertEqual(rows.dropFirst().map(\.activity), ["Idle", "Claude CLI · site · Idle"])
+            XCTAssertEqual(rows.dropFirst().map(\.activity), ["Idle · " + piRest, "Claude CLI · site · Idle · " + claudeRest])
         }
     }
 
@@ -163,11 +164,22 @@ final class MenuPanelTests: XCTestCase {
                                                        "firstMessage": first], id: "a")], now: now)[0]
         }
         XCTAssertEqual(row("", "how many sessions?").name, "how many sessions?")
-        XCTAssertEqual(row("", "how many sessions?").activity, "testing · Idle")
+        XCTAssertEqual(row("", "how many sessions?").activity, "testing · Idle · just now")
         XCTAssertEqual(row("my fix", "how many sessions?").name, "my fix", "a name wins")
-        XCTAssertEqual(row("my fix", "how many sessions?").activity, "Idle")
+        XCTAssertEqual(row("my fix", "how many sessions?").activity, "Idle · just now")
         XCTAssertEqual(row("", "").name, "testing", "nothing said yet: the folder")
-        XCTAssertEqual(row("", "").activity, "Idle")
+        XCTAssertEqual(row("", "").activity, "Idle · just now")
+    }
+
+    func testOnlyIdleSessionsFold() {
+        func above(_ bots: BotState...) -> Int { SessionListView.above(bots.map { row("a", $0, "", "") }) }
+        XCTAssertEqual(above(), 0)
+        XCTAssertEqual(above(.idle, .idle, .idle), 3)
+        XCTAssertEqual(above(.idle, .idle, .idle, .idle), 4, "one left over shows")
+        XCTAssertEqual(above(.idle, .idle, .idle, .idle, .idle), 3)
+        XCTAssertEqual(above(.waiting, .working, .idle, .idle, .idle), 3)
+        XCTAssertEqual(above(.waiting, .working, .working, .working, .working), 5, "none that works or waits is hidden")
+        XCTAssertEqual(above(.waiting, .working, .working, .working, .idle, .idle), 4)
     }
 
     // The click hands over only the id; StatusController reads the session's
@@ -189,9 +201,18 @@ final class MenuPanelTests: XCTestCase {
         var count = 60
         vc.rows = { (0..<count).map { self.row("s\($0)", .idle, "Idle", "") } }
         _ = vc.view
+        XCTAssertEqual(vc.sessionOrder, ["s0", "s1", "s2"])
+        let short = vc.preferredContentSize.height
+        let fold = try XCTUnwrap(vc.sessionViews["s0"]?.row.superview as? SessionListView).fold
+        try XCTUnwrap(fold.activate)()
         XCTAssertEqual(vc.sessionOrder.count, 60)
         XCTAssertLessThan(vc.preferredContentSize.height, screen)
         let long = vc.preferredContentSize.height
+        XCTAssertGreaterThan(long, short)
+        vc.refreshSessions(vc.rows())
+        XCTAssertEqual(vc.sessionOrder.count, 60, "a tick leaves it open")
+        vc.willShow()
+        XCTAssertEqual(vc.preferredContentSize.height, short, "opened again it is short again")
         count = 2
         vc.rebuildNow()
         XCTAssertLessThan(vc.preferredContentSize.height, long)

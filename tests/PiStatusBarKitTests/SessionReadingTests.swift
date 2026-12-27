@@ -25,6 +25,13 @@ final class SessionReadingTests: XCTestCase {
 
     // MARK: priority
 
+    func testRestedIsInItsLargestUnit() {
+        func rested(_ seconds: Double) -> String { SessionReading.rested(since: 1_700_000_000, now: 1_700_000_000 + seconds) }
+        XCTAssertEqual([0, 59, 60, 3599, 3600, 86399, 86400, 260_000].map(rested), ["just now", "just now", "1m", "59m", "1h", "23h", "1d", "3d"])
+        XCTAssertEqual(rested(-500), "just now", "the clock was set back")
+        XCTAssertEqual(SessionReading.rested(since: 0, now: 1_700_000_000), "", "no time in the file")
+    }
+
     func testPermissionOutranksWorkAndWorkOutranksIdle() {
         XCTAssertEqual(SessionReading.priority(of: "permission"), 2, "a waiting session leads")
         XCTAssertEqual(SessionReading.priority(of: "thinking"), 1, "work comes next")

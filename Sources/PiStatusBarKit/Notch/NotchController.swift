@@ -48,6 +48,7 @@ final class NotchController: NSObject {
             content.hoverChanged = { [weak self] inside in self?.mouse(inside: inside) }
             content.answerClicked = { [weak self] allow in self?.clicked(allow: allow) }
             content.list.focusRequested = { [weak self] id in self?.open(id) }
+            content.list.foldClicked = { [weak self] in self?.render(animated: true) }
             content.backClicked = { [weak self] in
                 self?.done = nil
                 self?.render(animated: true)
@@ -116,6 +117,7 @@ final class NotchController: NSObject {
 
     private func render(animated: Bool) {
         let now = Date().timeIntervalSince1970
+        if !isHovered { content.list.isExpanded = false } // the next look starts short
         content.show(rows, claudeBackAt: ClaudeLimits.backAt(limits, now: now), now: now)
         content.show(limits, now: now)
         content.show(update)

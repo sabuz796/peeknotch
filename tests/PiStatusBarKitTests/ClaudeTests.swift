@@ -69,7 +69,7 @@ final class ClaudeTests: XCTestCase {
     func testARowSaysWhichClaude() throws {
         let cli = try XCTUnwrap(Session(claude: file("waiting"), id: "1")), app = try XCTUnwrap(Session(claude: file("idle", entrypoint: "claude-desktop"), id: "2"))
         let rows = StatusController.panelRows([app, cli], now: now + 1)
-        XCTAssertEqual(rows.map(\.activity), ["Claude CLI · my-shop · Awaiting input", "Claude app · my-shop · Idle"])
+        XCTAssertEqual(rows.map(\.activity), ["Claude CLI · my-shop · Awaiting input", "Claude app · my-shop · Idle · just now"])
         XCTAssertEqual(rows.map(\.claude), [true, true])
         XCTAssertEqual(rows.map(\.focusHint), ["Bring its terminal to the front", "Open this session in Claude"])
     }

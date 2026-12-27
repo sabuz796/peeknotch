@@ -49,7 +49,7 @@ The moment a limit starts over: its time has passed and Claude reports the next 
 _Avoid_: refresh, renewal
 
 **Now view**:
-The panel view of the live sessions, one row each, waiting first, then working, then idle, ties by recency, with today's totals beneath.
+The panel view of the live sessions, one row each, waiting first, then working, then idle, ties by recency, the idle ones past the third row folded into one line, with today's totals beneath.
 _Avoid_: session list, home
 
 **Agent**:
