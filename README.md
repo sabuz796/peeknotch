@@ -164,7 +164,13 @@ outside to dismiss it. Once you have clicked inside it, ⌘D opens the Dashboard
 the same shape in its place on a Mac that does not. It shows the bot and the number of working sessions.
 Move the mouse over it to see every session, and click one for its card: the start of Pi's latest reply,
 what it is doing now, and a button named after its terminal, such as **Open Ghostty**, that takes you
-there. With one session the card opens right away. Click the bot for the settings, or **Dashboard** for the panel. On a Mac without a notch it covers the middle of the menu bar, which can hide menus of an app that has many.
+there. With one session the card opens right away.
+
+When a turn finishes, the bar opens by itself for 30 seconds, also over a full-screen app: only the
+finished session, not the others. **Open Terminal** goes back to Pi, in whichever terminal it runs, and **Open Claude** to Claude Code, in its
+app or its terminal. Rest the mouse on it to keep it open; **‹ All** then shows every session. It stays closed while a question or the panel is open.
+
+Click the bot for the settings, or **Dashboard** for the panel. On a Mac without a notch it covers the middle of the menu bar, which can hide menus of an app that has many.
 
 **Claude Code.** Sessions in the Claude CLI and in the Claude app's Code tab show up next to Pi's, each with
 its own logo. Click one to open it in the Claude app, or to bring its terminal to the front. Below the sessions are your

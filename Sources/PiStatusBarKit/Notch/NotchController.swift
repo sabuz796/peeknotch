@@ -3,9 +3,9 @@ import Cocoa
 // The black bar at the top centre of the screen, around the notch or in its
 // place. Closed it shows the bot and how many sessions are working; the mouse
 // opens it on the sessions, a click on one opens its card, and a risky command
-// opens it by itself. It never takes the keyboard: the terminal keeps it, and
-// the same question is there. When Pi has long been idle it is away: off the
-// screen until the mouse rests where it was.
+// opens it by itself, as does a finished turn for half a minute. It never takes
+// the keyboard: the terminal keeps it, and the same question is there. When Pi
+// has long been idle it is away: off the screen until the mouse rests where it was.
 final class NotchController: NSObject {
     private lazy var panel = makePanel()
     private lazy var content = NotchView()
@@ -16,6 +16,7 @@ final class NotchController: NSObject {
     private var menu: NSMenu? // open under the bot; the bar stays open behind it
     private(set) var ask: NotchRules.Ask?
     private(set) var hasNews = false // a Claude limit started over
+    private(set) var done: NotchRules.Card? // a turn just finished
     var limits: [ClaudeLimit] = [] // shown with the next update
     private var shownAt: TimeInterval = 0
     private var target: NSRect = .zero
@@ -33,7 +34,8 @@ final class NotchController: NSObject {
     var mouse: () -> NSPoint = { NSEvent.mouseLocation }
     var clock: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
 
-    var isOpen: Bool { isHovered || ask != nil || hasNews }
+    var isOpen: Bool { isHovered || opensItself }
+    private var opensItself: Bool { ask != nil || hasNews || done != nil }
     var view: NotchView { content }
 
     func setOn(_ on: Bool) {
@@ -61,6 +63,7 @@ final class NotchController: NSObject {
             picked = nil
             ask = nil
             hasNews = false
+            done = nil
             panel.orderOut(nil)
         }
     }
@@ -80,6 +83,8 @@ final class NotchController: NSObject {
         }
         ask = next
         if ask != nil { hasNews = false }
+        // Back at work, or gone: it is no longer finished.
+        if ask != nil || rows.first(where: { $0.id == done?.id })?.bot != .idle { done = nil }
         waiting = asks.count
         // A click opens the card. Under a question there is no room for one, and
         // Claude's sessions have none, so there it goes to the terminal, as in the panel.
@@ -89,6 +94,7 @@ final class NotchController: NSObject {
         if isHovered, menu == nil, panel.isVisible, !isUnderMouse {
             isHovered = false
             picked = nil
+            done = nil
         }
         // Off the screen it gets no mouse events, and lets clicks through.
         if isAway, !panel.isVisible, isUnderMouse { perform(#selector(arrive), with: nil, afterDelay: 0.2) }
@@ -97,12 +103,16 @@ final class NotchController: NSObject {
 
     private func pick(_ id: String?) {
         picked = id
+        done = nil
         render(animated: true)
     }
 
     private func open(_ id: String) {
         focusRequested(id)
-        setHovered(false)
+        isHovered = false
+        picked = nil
+        done = nil
+        render(animated: true)
     }
 
     private func render(animated: Bool) {
@@ -110,7 +120,7 @@ final class NotchController: NSObject {
         let now = Date().timeIntervalSince1970
         content.show(rows, claudeBackAt: ClaudeLimits.backAt(limits, now: now), now: now)
         content.show(limits, now: now)
-        content.show(shown.flatMap(card), ask: ask, waiting: waiting)
+        content.show(done ?? shown.flatMap(card), ask: ask, waiting: waiting)
         layout(animated: animated)
     }
 
@@ -124,6 +134,7 @@ final class NotchController: NSObject {
         guard isOn, ask == nil, !isCovered else { return }
         content.showNews(title: title, text: text)
         hasNews = true
+        done = nil
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(dropNews), object: nil)
         perform(#selector(dropNews), with: nil, afterDelay: 7)
         render(animated: true)
@@ -131,6 +142,22 @@ final class NotchController: NSObject {
     @objc private func dropNews() {
         guard hasNews else { return }
         hasNews = false
+        render(animated: true)
+    }
+
+    // Opens by itself on the finished session alone; the others are a hover away.
+    // Not under the mouse, which is on something else, nor over a question or
+    // news. Leaving it closes it; until then the mouse holds it open.
+    func finish(_ card: NotchRules.Card) {
+        guard isOn, ask == nil, !hasNews, !isCovered, !isHovered else { return }
+        done = card
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(dropDone), object: nil)
+        perform(#selector(dropDone), with: nil, afterDelay: 30)
+        render(animated: true)
+    }
+    @objc private func dropDone() {
+        guard done != nil, !isHovered else { return }
+        done = nil
         render(animated: true)
     }
 
@@ -151,7 +178,10 @@ final class NotchController: NSObject {
     func setHovered(_ hovered: Bool) {
         guard isOn, hovered != isHovered, !(hovered && isCovered) else { return }
         isHovered = hovered
-        if !hovered { picked = nil }
+        if !hovered {
+            picked = nil
+            done = nil
+        }
         render(animated: true)
     }
 
@@ -164,6 +194,7 @@ final class NotchController: NSObject {
             isHovered = false
             picked = nil
             hasNews = false
+            done = nil
             render(animated: false)
         } else if isUnderMouse {
             setHovered(true)
@@ -208,11 +239,11 @@ final class NotchController: NSObject {
         let capsule = notch == 0 && !isOpen
         if notch == 0 { bar = NotchRules.capsuleHeight(menuBar: screen.frame.maxY - screen.visibleFrame.maxY) }
         content.room = screen.frame.maxY - bar - screen.visibleFrame.minY
-        content.setOpen(isOpen, hovered: isHovered, news: hasNews, capsule: capsule, barHeight: bar)
+        content.setOpen(isOpen, hovered: isHovered, news: hasNews, done: done != nil, capsule: capsule, barHeight: bar)
         settle()
-        // Over a full-screen app only for a question to answer or news.
+        // Over a full-screen app only when it opens by itself.
         let spaces: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
-        let wanted = ask == nil && !hasNews ? spaces : spaces.union(.fullScreenAuxiliary)
+        let wanted = opensItself ? spaces.union(.fullScreenAuxiliary) : spaces
         if panel.collectionBehavior != wanted { panel.collectionBehavior = wanted }
 
         let frame = NotchRules.frame(screen: screen.frame, barHeight: bar, notchWidth: notch,

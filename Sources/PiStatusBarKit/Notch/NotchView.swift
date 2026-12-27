@@ -153,7 +153,7 @@ final class NotchView: NSView {
         return rest + (listBox.isHidden ? 0 : listBox.height)
     }
 
-    func setOpen(_ open: Bool, hovered: Bool, news isNews: Bool, capsule: Bool, barHeight: CGFloat) {
+    func setOpen(_ open: Bool, hovered: Bool, news isNews: Bool, done: Bool, capsule: Bool, barHeight: CGFloat) {
         stripHeight.constant = barHeight
         layer?.cornerRadius = open ? 22 : capsule ? 13 : 10
         body.isHidden = !open
@@ -161,8 +161,9 @@ final class NotchView: NSView {
         news.isHidden = !isNews
         header.isHidden = isNews || card == nil
         question.isHidden = !asking
-        session.isHidden = isNews || asking || card == nil || !hovered
-        back.isHidden = session.isHidden || !many
+        session.isHidden = isNews || asking || card == nil || !(hovered || done)
+        live.isHidden = done // the header says so
+        back.isHidden = session.isHidden || !many || !hovered
         dashboard.isHidden = !hovered || asking // a question comes first
         count.isHidden = !dashboard.isHidden // it takes the count's place; the sessions below say the same
         [settings, dashboard].forEach { $0.findMouse() }
@@ -216,6 +217,7 @@ final class NotchView: NSView {
             default: .secondaryLabelColor
             }
             message.attributedStringValue = Self.styled(card.message)
+            message.isHidden = card.message.isEmpty
             let line = NSMutableAttributedString(string: SessionReading.joined([card.live, card.detail], separator: " "))
             let tail = (card.detail as NSString).length
             line.addAttribute(.font, value: NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular),

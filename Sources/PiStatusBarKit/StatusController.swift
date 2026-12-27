@@ -292,6 +292,7 @@ final class StatusController: NSObject {
                 if cue == .done {
                     finished = true
                     finishedAt[id] = now
+                    notch.finish(NotchRules.finished(s, now: now))
                 }
             }
             if reaped {

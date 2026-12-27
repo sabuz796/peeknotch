@@ -20,10 +20,10 @@ enum NotchRules {
         let badge: BotBadge?
         let state: BotState // .done only while the green tick shows
         let status: String
-        let message: String
+        var message: String // empty: none to show
         let live: String
         let detail: String // what `live` is about: a file or a command
-        let terminal: String? // nil: nowhere to go, so no button
+        var terminal: String? // nil: nowhere to go, so no button
     }
 
     static func card(_ s: Session, finishedAt: Double?, now: Double) -> Card {
@@ -41,6 +41,15 @@ enum NotchRules {
                     state: badge == .done ? .done : bot, status: status,
                     message: s.lastMessage.isEmpty ? "No reply yet" : s.lastMessage,
                     live: live, detail: r.effective == "tool" ? s.detail : "", terminal: terminalName(s))
+    }
+
+    // The card that opens by itself when a turn finishes. Its button says which
+    // agent it goes back to, and nothing Claude said is shown.
+    static func finished(_ s: Session, now: Double) -> Card {
+        var c = card(s, finishedAt: now, now: now)
+        c.terminal = s.source == .pi ? c.terminal.map { _ in "Terminal" } : "Claude"
+        if s.source != .pi { c.message = "" }
+        return c
     }
 
     static func ago(_ seconds: Double) -> String {

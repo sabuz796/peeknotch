@@ -174,6 +174,86 @@ final class NotchTests: XCTestCase {
         XCTAssertEqual(NotchRules.ago(7300), "2 hr ago")
     }
 
+    func testAFinishedCardNamesWhereToGoBack() throws {
+        func label(_ o: [String: Any]) -> String? { NotchRules.finished(Session(json: o, id: "s"), now: 1000).terminal }
+        XCTAssertEqual(label(["term_program": "Apple_Terminal"]), "Terminal")
+        XCTAssertEqual(label(["term_program": "ghostty"]), "Terminal")
+        for app in ["cmux", "tmux", "Rex"] { XCTAssertEqual(label(["terminalApp": app, "terminalWindowId": "1"]), "Terminal") }
+        XCTAssertNil(label([:]), "nowhere to go: no button")
+        for entry in ["cli", "claude-desktop"] {
+            let s = try XCTUnwrap(Session(claude: ["entrypoint": entry, "status": "idle", "promptedAt": 900_000, "statusUpdatedAt": 1_000_000, "name": "Dark mode"], id: "1"))
+            let c = NotchRules.finished(s, now: 1000)
+            XCTAssertEqual([c.name, c.status, c.message, c.terminal], ["Dark mode", "Finished", "", "Claude"])
+        }
+    }
+
+    func testAFinishedTurnOpensTheBar() throws {
+        let (bar, _, _) = makeBar()
+        var opened: [String] = []
+        bar.focusRequested = { opened.append($0) }
+        bar.card = { NotchRules.card(Session(json: ["project": $0], id: $0), finishedAt: nil, now: 0) }
+        func done(_ id: String) -> NotchRules.Card {
+            NotchRules.finished(Session(json: ["state": "done", "project": id, "term_program": "ghostty", "lastMessage": "All set"], id: id), now: 0)
+        }
+        let v = bar.view, rows = [row("b", .working), row("a", .idle)]
+        bar.update(rows: [row("b", .working), row("a", .working)], asks: [])
+        bar.finish(done("a"))
+        for _ in 1...2 { // a tick leaves it open
+            XCTAssertTrue(bar.isOpen)
+            XCTAssertEqual([v.name.stringValue, v.status.stringValue, v.message.stringValue, v.open.label], ["a", "● Finished", "All set", "Open Terminal"])
+            XCTAssertEqual([v.session.isHidden, v.list.isHidden, v.live.isHidden, v.back.isHidden], [false, true, true, true], "only this session")
+            bar.update(rows: rows, asks: [])
+        }
+        XCTAssertEqual(v.window?.collectionBehavior.contains(.fullScreenAuxiliary), true)
+        v.open.performClick(nil)
+        XCTAssertEqual(opened, ["a"])
+        XCTAssertFalse(bar.isOpen)
+
+        let time = Selector(("dropDone"))
+        bar.finish(done("a"))
+        bar.perform(time)
+        XCTAssertFalse(bar.isOpen, "it closes by itself")
+        bar.finish(done("a"))
+        bar.setHovered(true)
+        bar.perform(time)
+        XCTAssertEqual(v.name.stringValue, "a", "the mouse does not change it")
+        bar.finish(done("b"))
+        XCTAssertEqual(v.name.stringValue, "a", "nor does another one under the mouse")
+        XCTAssertEqual([v.session.isHidden, v.list.isHidden, v.back.isHidden], [false, true, false])
+        v.back.performClick(nil)
+        XCTAssertEqual([v.session.isHidden, v.list.isHidden], [true, false], "‹ All shows every session")
+        XCTAssertEqual(v.list.sessionOrder, ["b", "a"])
+        bar.setHovered(false)
+        XCTAssertFalse(bar.isOpen)
+        bar.setHovered(true)
+        XCTAssertFalse(v.list.isHidden, "afterwards the mouse opens the list as before")
+    }
+
+    func testAFinishedTurnGivesWay() {
+        let (bar, _, _) = makeBar()
+        let done = NotchRules.finished(Session(json: ["state": "done"], id: "a"), now: 0)
+        let idle = [row("a", .idle)], ask = NotchRules.Ask(id: "q", session: "b", command: "sudo x")
+        bar.update(rows: idle, asks: [])
+        bar.finish(done)
+        bar.update(rows: [row("a", .working)], asks: [])
+        XCTAssertFalse(bar.isOpen, "it is working again")
+        bar.finish(done)
+        bar.update(rows: [], asks: [])
+        XCTAssertFalse(bar.isOpen, "it is gone")
+        bar.update(rows: idle, asks: [])
+        bar.finish(done)
+        bar.setCovered(true)
+        XCTAssertFalse(bar.isOpen, "the panel is there")
+        bar.finish(done)
+        XCTAssertNil(bar.done)
+        bar.setCovered(false)
+        bar.finish(done)
+        bar.update(rows: idle + [row("b", .waiting)], asks: [ask])
+        XCTAssertNil(bar.done, "a question comes first")
+        bar.finish(done)
+        XCTAssertNil(bar.done)
+    }
+
     func testWhoseCardIsShown() {
         XCTAssertNil(NotchRules.shownSession(asking: nil, picked: nil, sessions: ["a", "b"]), "several: the list")
         XCTAssertEqual(NotchRules.shownSession(asking: nil, picked: nil, sessions: ["a"]), "a")
