@@ -1,6 +1,6 @@
 #!/bin/bash
 # The check list CI and the release job run. Run it before opening a PR.
-# --docs runs only the state-file schema and README checks.
+# --docs runs only the state-file schema and file map checks.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -30,8 +30,8 @@ docs_checks() {
   fi
 
   for file in Sources/PiStatusBarKit/*.swift; do
-    grep -Fq "$(basename "$file")" README.md \
-      || { echo "README file map is missing $(basename "$file")" >&2; return 1; }
+    grep -Fq "$(basename "$file")" CONTRIBUTING.md \
+      || { echo "CONTRIBUTING.md file map is missing $(basename "$file")" >&2; return 1; }
   done
   echo "docs/schema: ok"
 }

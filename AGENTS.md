@@ -4,7 +4,8 @@ macOS menu bar app plus the Pi extension that writes its session state files.
 
 ## Start here
 
-- File map: [README.md](README.md), "Where things live"
+- File map: [CONTRIBUTING.md](CONTRIBUTING.md), "Where things live"
+- Features and settings: [docs/GUIDE.md](docs/GUIDE.md); the README stays short
 - Domain terms: [GLOSSARY.md](GLOSSARY.md)
 - Local handoff: `docs/HANDOFF.md` (gitignored; read it first if it exists)
 - Review standards: [CODING_STANDARDS.md](CODING_STANDARDS.md)

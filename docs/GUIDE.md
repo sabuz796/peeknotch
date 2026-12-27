@@ -1,0 +1,146 @@
+# PeekNotch guide
+
+Every feature, setting and fix in one place. New here? Start with the [README](../README.md).
+
+## Using it
+
+**The bot.** A ball with two eyes cut out of it. It sits in one place at a time: the notch bar, or the
+menu bar. Pick it in the settings menu, under **Bot**. In the menu bar it is drawn in the bar's own
+text colour, so it is black on a light bar and white on a dark one. Everything else in the app is black like the
+notch, whether your Mac is in light or dark mode.
+
+- **Working** (Pi is thinking or running a tool): the head is busy. It rocks, looks around, and now
+  and then spins or flips. In the menu bar, the text next to it says what is happening (`Editing`, `Running command`,
+  …) with a timer of how long the turn has been going. While Pi thinks, it shows a thinking word
+  instead (see [Thinking words](#-thinking-words)).
+- **Waiting** (Pi needs your approval): it looks up at you and hops, with a red **!** badge on
+  its top-right corner until you answer.
+- **Done** (a turn just finished): a few happy hops with smiling eyes and a green **✓** badge for
+  about 4 seconds. A turn you stop with Esc goes straight back to idle, with no hops, badge or sound.
+- **Idle**: it breathes, glances around and blinks.
+
+With Reduce Motion on, it holds one still pose per state and only blinks.
+
+**The panel.** Click the bot in the menu bar, or move the mouse over the notch bar and click
+**Dashboard**. It has two views, **Now** and **Dashboard**. Now lists your live sessions, each with its own
+small orb (badge included) whose motion shows what that session is doing, its current step and how long the turn has run. Sessions waiting for you sort to the top. The last line
+shows today's tokens and cost.
+
+The **⋯** button opens a short menu with the settings and app actions. A click on the bot in the notch bar opens the same menu:
+
+- **Bot**: **In the Notch** (the default) or **In the Menu Bar**. The Allow and Deny buttons and the session card
+  are only in the notch bar; with the bot in the menu bar you answer in the terminal. There, **Show Activity
+  Text** and **Show Timer** turn the label and the timer next to the bot on or off.
+  **Hide After 5 Minutes** (on by default) takes the bot away after 5 minutes with nothing
+  happening, even while Pi is still open, and brings it back when Pi works or asks you something. In the
+  notch bar it only hides: rest the mouse where it was and your sessions open as before.
+  Turn it off to keep the bot there for as long as any session is open.
+- **Sessions**: Pi, the Claude CLI and the Claude app, each on or off. What is not installed is grey until it
+  is, and the last one that is on stays on. **Claude Limits**: **Show Limits** and **Confetti at Reset** turn the
+  two bars and the confetti on or off; it is grey without Claude Code.
+- **Touch Bar** (only on a Mac with a Touch Bar): **Show in Touch Bar** puts the bot in the Control
+  Strip or takes it away (on by default). **Show Activity Text** and **Show Timer** choose what the
+  open bar shows next to the bot, separately from the menu bar.
+- **Sounds**: **When Waiting** and **When Done**, two optional notification sounds. Turning one on
+  plays it once, so you hear what you chose.
+- **Open at Login** starts the app with your Mac (off by default). Pi starts the app by itself; Claude does not.
+- **Help**: **Check for Updates…**, **Check Every Day** (on; turn it off and the app never goes online by itself),
+  **Report a Bug…** and **About PeekNotch**.
+- **Quit PeekNotch**: closes the app. The extension will not bring it back until a new Pi session
+  starts.
+
+The panel never takes the keyboard, so the app you are typing in keeps the focus. Click anywhere
+outside to dismiss it. Once you have clicked inside it, ⌘D opens the Dashboard, Esc closes it and ⌘Q quits.
+
+**Clicking a session** brings its terminal to the front, so you can go answer whatever Pi is asking. This works for known terminals: Terminal, iTerm, Warp, Visual Studio Code, Ghostty, Alacritty, WezTerm, Hyper and Rex. In tmux and cmux it goes to the exact pane, and in Rex to the exact tab once you turn on **Remote Control** in Rex under Settings > General (without it, Rex opens on whichever tab it last showed); for tmux, the terminal that shows it comes forward too. A session in another terminal shows no click target and you raise that window yourself, so a name from a session file can never launch an arbitrary app.
+
+**The notch bar.** A black bar at the top centre of the screen: around the notch on a Mac that has one,
+the same shape in its place on a Mac that does not. It shows the bot and the number of working sessions.
+Move the mouse over it to see every open session, also one you have not used yet, and click one to go straight
+to it, in its terminal or in the Claude app.
+
+When a turn finishes, the bar opens by itself for 30 seconds, also over a full-screen app: only the
+finished session, with the start of Pi's reply, not the others. **Open Terminal** goes back to Pi, in whichever terminal it runs, and **Open Claude** to Claude Code, in its
+app or its terminal. Rest the mouse on it to keep it open; **‹ All** then shows every session. It stays closed while a question or the panel is open.
+
+Click the bot for the settings, or **Dashboard** for the panel. On a Mac without a notch it covers the middle of the menu bar, which can hide menus of an app that has many.
+
+**Claude Code.** Sessions in the Claude CLI and in the Claude app's Code tab show up next to Pi's, each with
+its own logo. Click one to open it in the Claude app, or to bring its terminal to the front. Below the sessions are your
+plan's 5-hour and weekly limits: how much is used, and when each starts over. While a limit is used up, the closed
+notch bar counts down to the reset. When a limit resets, the notch bar says so and confetti falls; if you
+are away, it waits until you are back.
+
+- There is no login in this app, and it never sees yours. It reads the small status files Claude Code keeps in
+  `~/.claude/sessions` and, for the Dashboard, the session files in `~/.claude/projects`. Those hold your
+  conversations too, but only numbers and names are taken from them: tokens, days, models, tools, project folders
+  and lines per language. What was said is never saved or shown. It changes nothing in `~/.claude`.
+- For the limits it runs `claude -p "/usage"` every few minutes, which uses none of your limit. This needs the
+  `claude` command, signed in to a paid plan. Without it, the bars stay hidden.
+- Neither is a fixed interface of Claude Code, so an update can hide the sessions or the bars until this app catches up.
+- Allow and Deny work for Pi only.
+
+**Risky commands.** Pi asks before it runs a recursive `rm`, `sudo`, or `chmod`/`chown` with `777`. The
+question appears in the terminal and in the notch bar at once, with the full command. Answer in either
+place; the other one closes. Esc in the terminal means no. Good to know:
+
+- Clicks in the notch bar count only half a second after a question appears, so a click meant for
+  something else is not a yes.
+- Where Pi has no terminal to ask in, such as `pi -p` or a background subagent, these commands are blocked.
+- It matches the text of the command, so it catches accidents. It is not a sandbox: a script can still
+  do anything your account can.
+- Questions from other Pi extensions make the bot hop as before, but are answered in the terminal.
+
+**The Touch Bar.** On a MacBook Pro with a Touch Bar, the bot also sits in the Control Strip at the
+right end of the bar, moving exactly like the one in the menu bar. Tap it to open a full-width bar
+with the current step and timer (each can be turned off in the ⋯ menu); tap that to jump to the session's terminal, or use
+the close box to fold it back. macOS normally shows the Touch Bar only for the app in front, so
+this uses private Touch Bar calls, the same ones other Touch Bar tools use. If a macOS update
+removes them, the Touch Bar bot goes away and the rest of the app keeps working.
+
+The **Dashboard** reads your Pi and Claude Code session history and shows totals for Today, 7 days, 30 days or all time:
+tokens used, cost, sessions, active days, tokens per day (per hour for Today), and a ranking by model, project, language
+or tool. Subagent runs add their tokens and cost but do not count as sessions of their own. It reads
+the history in the background and caches the result, so opening it is fast.
+
+With both agents on, **All** adds them up: orange is Claude, blue is Pi, and hovering a day or a row gives each
+one's part. **Claude** and **Pi** show one alone. Cost is Pi's only, because a Claude plan has no price per token.
+**Languages** counts the lines written with the Edit and Write tools, not files changed with terminal commands.
+
+## 🌀 Thinking words
+
+While Pi thinks, the bot's label does not just say `Thinking…`. It shows one of **185 words**, the
+spinner verbs from Claude Code, such as `Percolating…`, `Moonwalking…` or `Combobulating…`,
+next to the timer.
+
+- **One word per run.** A run keeps its word from start to finish, and the next run gets a new one.
+- **The same word everywhere.** The menu bar, the panel, the tooltip and the Touch Bar always agree.
+- **Only thinking changes.** Tool steps keep their real labels (`Editing`, `Running command`, …),
+  and a waiting session still says `Awaiting input`.
+
+## If something looks wrong
+
+| Symptom | What to check |
+|---|---|
+| No bot in the menu bar | It is in the notch bar, at the top centre of the screen, unless you chose **Bot > In the Menu Bar**. No bot there either? Is Pi running? The bot only appears while a session is live, and with **Hide After 5 Minutes** on it steps aside after 5 minutes with nothing happening: rest the mouse at the top centre to see it (or turn that off under **Bot**). It comes back on the next run or prompt; if not, the app quit on purpose after the last session ended. If you use a menu bar manager (Dimble, Ice, Bartender), check its hidden section, then hold ⌘ and drag the bot where you want it. |
+| The bot does not react | The extension may not be installed. Check that `~/.pi/agent/extensions/pi-statusbar.ts` exists, then start a new Pi session. |
+| The icon is missing after an app update | The app copies the extension again on every version change. Launch the app once and start a new Pi session. |
+| No sound | Check the two sound settings in the panel's ⋯ menu. A session seen for the very first time never makes a sound, so opening the app does not replay what is happening now. |
+| The app will not quit | An open panel keeps the app alive. Close it and it exits a few seconds later. |
+| The Dashboard shows zero | The Dashboard reads Pi's session history from `~/.pi/agent/sessions` and Claude Code's from `~/.claude/projects`, for the agents that are on under **Sessions**. It needs at least one finished session to show anything. |
+
+The app keeps a log of its own decisions in the macOS system log, if you ever need to look (the program inside is still called `PiStatusBar`):
+
+```bash
+log show --last 5m --predicate 'process == "PiStatusBar"' | tail -20
+```
+
+## Uninstall without Homebrew
+
+Delete these three. Do the app first: it puts the Pi extension back on every launch.
+
+```bash
+rm -rf "/Applications/PeekNotch.app"              # the app
+rm ~/.pi/agent/extensions/pi-statusbar.ts          # the Pi extension
+rm -rf ~/.pi/statusbar                             # saved state
+```

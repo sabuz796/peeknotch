@@ -34,5 +34,5 @@ failure path: reaped, missing, unreadable.
 
 ## Docs
 
-Adding a top-level `Sources/PiStatusBarKit/*.swift` file updates the README file
+Adding a top-level `Sources/PiStatusBarKit/*.swift` file updates the CONTRIBUTING.md file
 map; `scripts/check.sh --docs` enforces it. `GLOSSARY.md` owns the domain terms.
