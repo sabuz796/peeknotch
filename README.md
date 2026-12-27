@@ -34,7 +34,8 @@ delete `Pi Status Bar.app` too.
 ## Install
 
 You need macOS 13 or newer, and Pi, Claude Code or both. Pi starts the app by itself. If you only use
-Claude Code, open the app once and turn on **Open at Login** in its ⋯ menu.
+Claude Code, open the app once and turn on **Open at Login**, on the card it shows or in its ⋯ menu. With
+neither installed, the app says where to get them.
 
 **🍺 Recommended: Homebrew**
 
@@ -114,7 +115,8 @@ rm -rf ~/.pi/statusbar                             # saved state
 
 **The bot.** A ball with two eyes cut out of it. It sits in one place at a time: the notch bar, or the
 menu bar. Pick it in the settings menu, under **Bot**. In the menu bar it is drawn in the bar's own
-text colour, so it is black on a light bar and white on a dark one.
+text colour, so it is black on a light bar and white on a dark one. Everything else in the app is black like the
+notch, whether your Mac is in light or dark mode.
 
 - **Working** (Pi is thinking or running a tool): the head is busy. It rocks, looks around, and now
   and then spins or flips. In the menu bar, the text next to it says what is happening (`Editing`, `Running command`,
@@ -142,9 +144,9 @@ The **⋯** button opens a short menu with the settings and app actions. A click
   happening, even while Pi is still open, and brings it back when Pi works or asks you something. In the
   notch bar it only hides: rest the mouse where it was and your sessions open as before.
   Turn it off to keep the bot there for as long as any session is open.
-- **Sessions**: Pi, the Claude CLI and the Claude app, each on or off. **Claude Limits**: **Show
-  Limits** and **Confetti at Reset** turn the two bars and the confetti on or off. Both only
-  appear where Claude Code has run.
+- **Sessions**: Pi, the Claude CLI and the Claude app, each on or off. What is not installed is grey until it
+  is, and the last one that is on stays on. **Claude Limits**: **Show Limits** and **Confetti at Reset** turn the
+  two bars and the confetti on or off; it is grey without Claude Code.
 - **Touch Bar** (only on a Mac with a Touch Bar): **Show in Touch Bar** puts the bot in the Control
   Strip or takes it away (on by default). **Show Activity Text** and **Show Timer** choose what the
   open bar shows next to the bot, separately from the menu bar.
@@ -162,7 +164,7 @@ outside to dismiss it. Once you have clicked inside it, ⌘D opens the Dashboard
 
 **The notch bar.** A black bar at the top centre of the screen: around the notch on a Mac that has one,
 the same shape in its place on a Mac that does not. It shows the bot and the number of working sessions.
-Move the mouse over it to see every session, and click one for its card: the start of Pi's latest reply,
+Move the mouse over it to see every open session, also one you have not used yet, and click one for its card: the start of Pi's latest reply,
 what it is doing now, and a button named after its terminal, such as **Open Ghostty**, that takes you
 there. With one session the card opens right away.
 
@@ -319,6 +321,7 @@ land untested.
 | `Sources/PiStatusBarKit/StatusController.swift` | Status item, session polling, which state the bot plays |
 | `Sources/PiStatusBarKit/StatusController+Panel.swift` | Opening and closing the panel, session order, the settings |
 | `Sources/PiStatusBarKit/StatusController+Claude.swift` | Following Claude Code: its sessions, limits, resets, and Open at Login |
+| `Sources/PiStatusBarKit/Guide.swift` | What is installed, and the welcome and ready cards for a Mac with no session |
 | `Sources/PiStatusBarKit/SessionRules.swift` | The rules for what counts as alive, stale or finished |
 | `Sources/PiStatusBarKit/SessionReading.swift` | What one session means: effective state, glyphs, labels, cues, lead selection |
 | `Sources/PiStatusBarKit/RunProcess.swift` | Running a command with a time limit and collecting what it prints |

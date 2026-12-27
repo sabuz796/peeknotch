@@ -54,7 +54,10 @@ final class StatusController: NSObject {
     let usage = ClaudeUsage()
     var resets: [ClaudeLimit.Kind] = [] // not yet told
     var userIsHere: () -> Bool = StatusController.isUserHere
-    var showPi = true, showClaudeCLI = true, showClaudeApp = true
+    var installed = StatusController.findInstalled(), installedAt = Date()
+    var seen: Set<SessionSource> = [] // had a session since launch
+    var hidden: Set<SessionSource> = [] // turned off in the menu
+    var needsReady = true // no session yet, and not yet said how to start one
     var showLimits = true, showConfetti = true
     var panelPopover: NSPopover?
     var keyMonitor: Any?
@@ -69,12 +72,13 @@ final class StatusController: NSObject {
             return .init(openAtLogin: self.opensAtLogin, showTimer: self.showTimer, showText: self.showLabel, hideWhenIdle: self.hideWhenIdle,
                          notch: self.notch.isOn,
                          permission: self.cues.permissionEnabled, finish: self.cues.doneEnabled,
-                         claude: self.claudeSettings,
+                         installed: self.installed, followed: self.followed, limits: self.showLimits, confetti: self.showConfetti,
                          touchBar: TouchBarHardware.present
                              ? .init(on: self.touchBar.isOn, showText: self.touchBarShowText,
                                      showTimer: self.touchBarShowTimer)
                              : nil)
         }
+        vc.guideClicked = { [weak self] in self?.act(on: $0) }
         vc.toggled = { [weak self] key in self?.toggleByKey(key) }
         // Read the session at click time: a failed focus makes the extension
         // write a new pane id while the panel stays open.
@@ -137,9 +141,7 @@ final class StatusController: NSObject {
         if d.object(forKey: "hideWhenIdle") != nil { hideWhenIdle = d.bool(forKey: "hideWhenIdle") }
         if d.object(forKey: "permissionSound") != nil { cues.permissionEnabled = d.bool(forKey: "permissionSound") }
         if d.object(forKey: "doneSound") != nil { cues.doneEnabled = d.bool(forKey: "doneSound") }
-        if d.object(forKey: "showPi") != nil { showPi = d.bool(forKey: "showPi") }
-        if d.object(forKey: "showClaudeCLI") != nil { showClaudeCLI = d.bool(forKey: "showClaudeCLI") }
-        if d.object(forKey: "showClaudeApp") != nil { showClaudeApp = d.bool(forKey: "showClaudeApp") }
+        hidden = Set(SessionSource.allCases.filter { d.object(forKey: $0.rawValue) != nil && !d.bool(forKey: $0.rawValue) })
         if d.object(forKey: "claudeLimits") != nil { showLimits = d.bool(forKey: "claudeLimits") }
         if d.object(forKey: "confetti") != nil { showConfetti = d.bool(forKey: "confetti") }
         if d.object(forKey: "touchBarText") != nil { touchBarShowText = d.bool(forKey: "touchBarText") }
@@ -176,6 +178,7 @@ final class StatusController: NSObject {
             guard let self else { return }
             self.resets += kinds.filter { !self.resets.contains($0) }
         }
+        notch.guideClicked = { [weak self] in self?.act(on: $0) }
         notch.claudeRequested = { [weak self] in self?.openClaude() }
         notch.dashboardRequested = { [weak self] in self?.showDashboard() }
         notch.settingsRequested = { [weak self] in
@@ -249,6 +252,8 @@ final class StatusController: NSObject {
     func tick() {
         reloadSessions()
         evaluate()
+        refreshInstalled()
+        refreshGuide()
         checkLifecycle()
         refreshLimits()
         refreshNotch()
@@ -256,7 +261,7 @@ final class StatusController: NSObject {
     }
 
     func reloadSessions() {
-        if followsPi {
+        if !unfollowed.contains(.pi) {
             let (loaded, removed) = SessionRules.loadSessions(stateDir: stateDir, mtimes: &fileMTimes)
             for id in removed { forget(id) }
             for (id, s) in loaded { sessions[id] = s }
@@ -346,6 +351,12 @@ final class StatusController: NSObject {
         // An open panel pins the app: never quit out from under it.
         if panelPopover?.isShown == true {
             notNeededSince = nil
+            return
+        }
+        // So does the card that says how to begin, and a Mac with nothing to follow.
+        if notch.guide != nil || followed.isEmpty {
+            notNeededSince = nil
+            setAway(false)
             return
         }
         // A live session keeps the bot up, unless Hide After 5 Minutes is on

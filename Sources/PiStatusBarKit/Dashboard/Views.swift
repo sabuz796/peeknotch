@@ -1,23 +1,14 @@
 import Cocoa
 
-// Fills get their own colours per appearance. The label colours invert with the
-// appearance and are meant for text, so painting one as a block yields a light
-// slab in dark mode with no room for text on top of it.
+// The label colours are meant for text: painting one as a block yields a light
+// slab with no room for text on top of it.
 enum Palette {
-    static let emptyTick = dynamic(light: NSColor(white: 0, alpha: 0.18), dark: NSColor(white: 1, alpha: 0.22))
+    static let emptyTick = NSColor(white: 1, alpha: 0.22)
 
     // A colour always means the same agent, alone or together.
     static func fill(_ agent: Agent) -> NSColor { agent == .claude ? .claude : .pi }
     // Behind a row's text, so faint enough to read it.
-    static func rowFill(_ agent: Agent) -> NSColor {
-        dynamic(light: fill(agent).withAlphaComponent(0.34), dark: fill(agent).withAlphaComponent(0.42))
-    }
-
-    static func dynamic(light: NSColor, dark: NSColor) -> NSColor {
-        NSColor(name: nil) { appearance in
-            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
-        }
-    }
+    static func rowFill(_ agent: Agent) -> NSColor { fill(agent).withAlphaComponent(0.42) }
 }
 
 // All number formatting and typography lives here, so no view has to know which
@@ -202,22 +193,15 @@ final class RankedRowView: NSView {
     }
     required init?(coder: NSCoder) { fatalError("not supported") }
 
-    // Layer colours are resolved once, so a light/dark switch reapplies them.
     private func applyColors() {
         for bar in bars { bar.view.layer?.backgroundColor = Palette.rowFill(bar.agent).cgColor }
         if let mark = row.mark {
-            let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            icon.image = LanguageMarks.tinted(mark, dark: dark, size: 14)
+            icon.image = LanguageMarks.tinted(mark, size: 14)
             icon.contentTintColor = nil
         } else if let symbol = row.symbol {
             icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
             icon.contentTintColor = .secondaryLabelColor
         }
-    }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        effectiveAppearance.performAsCurrentDrawingAppearance { applyColors() }
     }
 
     // Frame set directly on every layout: nothing grows or animates, so Reduce

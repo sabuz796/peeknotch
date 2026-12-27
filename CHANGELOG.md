@@ -8,6 +8,10 @@ Versions are tags on this repository. Only released versions are listed here, ne
 - Claude Code sessions, from the CLI and the Claude app, now show up next to Pi's, each with its logo, with your plan's 5-hour and weekly limits below them. When a limit resets, the notch bar says so and confetti falls. The app has no login of its own. Turn each part on or off in the ⋯ menu, where **Open at Login** is new too.
 - The Dashboard counts Claude Code too. Switch between **All**, **Claude** and **Pi**; All adds them up and shows each one's part. Only numbers and names are taken from Claude's session files, never what was said, and your totals stay when Claude clears old files away.
 - The panel has its full colours as soon as it opens. On macOS 27 it was pale, with blank white buttons, until you clicked in it. Its background is now solid instead of see-through on macOS 26 and later.
+- Opening PeekNotch without Pi or Claude Code now shows a welcome card that says where to get them; before, the app quit without a word. With one of them installed and no session running, a short **Ready** card says what to start.
+- An open session shows up right away, before your first prompt in it. Pi or Claude Code open but not yet used was left out of the list.
+- **Sessions** in the ⋯ menu shows what is installed. What is not is grey, and the last one that is on stays on: with only Claude Code, you could turn off everything and the app quit.
+- The whole app is now black like the notch, in light mode too. The bot in the menu bar still follows the menu bar.
 - The Dashboard's **Today** has a graph too: your tokens hour by hour. It was left out before, because one day made one column.
 - The Dashboard's Tools list puts the most used tool first; it was sorted by name.
 - Each session row now has its own orb instead of a second copy of the bot, from [Thinking Orbs](https://www.thinkingorbs.com/) (MIT). Its motion tells thinking, running a tool, looking things up, waiting and idle apart.

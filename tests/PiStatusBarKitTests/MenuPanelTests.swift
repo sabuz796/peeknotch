@@ -18,9 +18,8 @@ final class MenuPanelTests: XCTestCase {
         try? FileManager.default.removeItem(atPath: base)
     }
 
-    private func session(_ id: String, _ state: String, ts: Double, started: Bool = true) -> Session {
-        Session(json: ["state": state, "ts": ts, "sessionName": id, "startedAt": ts, "pid": 4242,
-                       "started": started], id: id)
+    private func session(_ id: String, _ state: String, ts: Double) -> Session {
+        Session(json: ["state": state, "ts": ts, "sessionName": id, "startedAt": ts, "pid": 4242], id: id)
     }
 
     private func row(_ id: String, _ bot: BotState, _ activity: String, _ elapsed: String,
@@ -36,11 +35,10 @@ final class MenuPanelTests: XCTestCase {
             session("alpha", "thinking", ts: now - 10),
             session("beta", "idle", ts: now),
             session("gamma", "permission", ts: now - 100),
-            session("hidden", "permission", ts: now, started: false),
         ]
 
         let first = StatusController.panelRows(sessions, now: now)
-        XCTAssertEqual(first.map(\.id), ["gamma", "alpha", "beta"], "an unstarted session has no row")
+        XCTAssertEqual(first.map(\.id), ["gamma", "alpha", "beta"])
         XCTAssertEqual(first.map(\.bot), [.waiting, .working, .idle])
         XCTAssertEqual(first.map(\.activity), ["Awaiting input", "Discombobulating…", "Idle"])
         XCTAssertEqual(first.map(\.elapsed), ["", "10s", ""])
@@ -51,6 +49,20 @@ final class MenuPanelTests: XCTestCase {
         XCTAssertEqual(second.map(\.id), ["gamma", "beta", "alpha"])
         XCTAssertEqual(second.map(\.bot), [.waiting, .idle, .idle])
         XCTAssertEqual(second.map(\.elapsed), ["", "", ""])
+    }
+
+    // Open counts, used or not: Pi writes this file as it opens, Claude the other.
+    func testAnOpenSessionHasARowBeforeItsFirstPrompt() throws {
+        let pi = Session(json: ["state": "idle", "project": "shop", "ts": now - 2700, "pid": 4242, "started": false], id: "p")
+        let claude = try XCTUnwrap(Session(claude: ["entrypoint": "cli", "status": "idle", "cwd": "/w/site", "pid": 4243,
+                                                    "statusUpdatedAt": (now - 2800) * 1000], id: "1"))
+        let working = session("busy", "thinking", ts: now)
+        for at in [now, now + 60] {
+            let rows = StatusController.panelRows([pi, claude, working], now: at)
+            XCTAssertEqual(rows.map(\.id), ["busy", "p", "claude-1"])
+            XCTAssertEqual(rows.map(\.name), ["busy", "shop", "site"])
+            XCTAssertEqual(rows.dropFirst().map(\.activity), ["Idle", "Claude CLI · site · Idle"])
+        }
     }
 
     func testEachStateHasItsOrb() {
@@ -232,8 +244,7 @@ final class MenuPanelTests: XCTestCase {
 
     func testThePanelHasASolidBackgroundInItsOwnShape() throws {
         let back = PanelBackground(frame: NSRect(x: 0, y: 0, width: 340, height: 111))
-        back.appearance = NSAppearance(named: .aqua)
-        XCTAssertEqual(try color(back, 170, 60)[3], 10, "solid")
+        XCTAssertEqual(try color(back, 170, 60), [0, 0, 0, 10], "black like the notch, on a light Mac too")
         XCTAssertEqual(try color(back, 1, 109)[3], 0, "round corners")
         XCTAssertEqual(try color(back, 60, 4)[3], 0, "nothing beside the arrow")
     }
@@ -258,9 +269,22 @@ final class MenuPanelTests: XCTestCase {
         settings.permission = true
         settings.openAtLogin = true
         panel.settings = { settings }
-        XCTAssertEqual(lines(panel.settingsMenu()), ["Bot", "Sounds", "-", "✓ Open at Login", "Help", "-", "Quit PeekNotch"], "only Pi")
+        XCTAssertEqual(lines(panel.settingsMenu()), ["Bot", "Sessions", "(Claude Limits)", "Sounds", "-", "✓ Open at Login", "Help", "-", "Quit PeekNotch"])
+        func sessions(_ installed: Set<SessionSource>, _ followed: Set<SessionSource>) -> [String] {
+            (settings.installed, settings.followed) = (installed, followed)
+            let items = panel.settingsMenu().item(withTitle: "Sessions")?.submenu?.items ?? []
+            guard #available(macOS 14.0, *) else { return [] }
+            return items.map { ($0.state == .on ? "✓ " : "") + ($0.isEnabled ? $0.title : "(\($0.title))") + ($0.badge?.stringValue.map { " " + $0 } ?? "") }
+        }
+        if #available(macOS 14.0, *) {
+            XCTAssertEqual(sessions([], []), ["(Pi) Not Installed", "(Claude CLI) Not Installed", "(Claude App) Not Installed"])
+            XCTAssertEqual(sessions([.pi], [.pi]), ["✓ (Pi) Only One On", "(Claude CLI) Not Installed", "(Claude App) Not Installed"])
+            XCTAssertEqual(sessions([.pi, .claudeApp], [.pi, .claudeApp]), ["✓ Pi", "(Claude CLI) Not Installed", "✓ Claude App"])
+        }
 
-        settings.claude = .init(pi: false, cli: true, app: false, limits: false, confetti: true)
+        settings.installed = [.pi, .claudeCLI, .claudeApp]
+        settings.followed = [.claudeCLI]
+        settings.confetti = true
         settings.touchBar = .init(on: false, showText: true, showTimer: false)
         let menu = panel.settingsMenu()
         XCTAssertEqual(lines(menu), ["Bot", "Sessions", "Claude Limits", "Touch Bar", "Sounds", "-", "✓ Open at Login", "Help", "-", "Quit PeekNotch"])
@@ -282,7 +306,9 @@ final class MenuPanelTests: XCTestCase {
     func testEachLineDoesItsOwnThing() throws {
         let panel = settingsPanel()
         var settings = MenuPanelViewController.Settings.off, log: [String] = []
-        settings.claude = .init(pi: true, cli: true, app: true, limits: true, confetti: true)
+        settings.installed = [.pi, .claudeCLI, .claudeApp]
+        settings.followed = settings.installed
+        (settings.limits, settings.confetti) = (true, true)
         settings.touchBar = .init(on: true, showText: true, showTimer: true)
         panel.settings = { settings }
         panel.toggled = { log.append($0) }

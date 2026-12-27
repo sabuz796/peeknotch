@@ -26,6 +26,7 @@ extension StatusController {
         p.behavior = .transient
         p.delegate = self
         p.contentViewController = menuPanel
+        p.appearance = NSApp.appearance // or the menu bar's, which may be light
         notch.setCovered(true)
         p.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
         menuPanel.background.pointsAt = anchor.window?.convertToScreen(anchor.convert(anchor.bounds, to: nil)).midX ?? 0
@@ -78,7 +79,7 @@ extension StatusController {
     // recency.
     static func panelRows(_ sessions: [Session], finishedAt: [String: Double] = [:],
                           now: Double) -> [MenuPanelViewController.SessionRow] {
-        sessions.filter { $0.started }.map { s in
+        sessions.map { s in
             // Display only: the reading's cue is not used here.
             (s, SessionReading.read(s, previous: nil, now: now))
         }.sorted { a, b in
@@ -111,20 +112,12 @@ extension StatusController {
     }
 
     func toggleByKey(_ key: String) {
+        if let source = SessionSource(rawValue: key) { return toggle(source) }
         let on: Bool
         switch key {
         case "openAtLogin":
             toggleOpenAtLogin() // macOS keeps this one
             return
-        case "showPi":
-            showPi.toggle()
-            on = showPi
-        case "showClaudeCLI":
-            showClaudeCLI.toggle()
-            on = showClaudeCLI
-        case "showClaudeApp":
-            showClaudeApp.toggle()
-            on = showClaudeApp
         case "claudeLimits":
             showLimits.toggle()
             on = showLimits
@@ -171,7 +164,7 @@ extension StatusController {
         case "permissionSound": if on { cues.play(.permission) }
         case "doneSound": if on { cues.play(.done) }
         case "confetti": if on { Confetti.fall() }
-        case "showPi", "showClaudeCLI", "showClaudeApp", "claudeLimits": reloadSources()
+        case "claudeLimits": reloadSources()
         default: break
         }
         evaluate()

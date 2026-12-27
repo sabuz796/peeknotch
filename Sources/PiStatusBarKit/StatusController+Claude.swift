@@ -4,24 +4,30 @@ import ServiceManagement
 // Claude Code beside Pi: which sessions are followed, the plan's limits, and the
 // moment one starts over.
 extension StatusController {
-    // Only where Claude Code has run, so nothing changes for those without it.
-    var followsClaude: Bool {
-        (showClaudeCLI || showClaudeApp) && FileManager.default.fileExists(atPath: claudeDir)
-    }
+    var followed: Set<SessionSource> { SessionRules.followed(installed: installed, hidden: hidden) }
+    var unfollowed: Set<SessionSource> { hidden.subtracting(followed) }
+    var followsClaude: Bool { !followed.isDisjoint(with: [.claudeCLI, .claudeApp]) }
+    // Claude Code makes its folder on its first run; before that there is nothing to read.
+    private var claudeHasRun: Bool { followsClaude && FileManager.default.fileExists(atPath: claudeDir) }
 
-    var followsPi: Bool {
-        SessionRules.followsPi(setting: showPi, claudeFolder: FileManager.default.fileExists(atPath: claudeDir))
-    }
-
-    var claudeSettings: MenuPanelViewController.ClaudeSettings? {
-        guard FileManager.default.fileExists(atPath: claudeDir) else { return nil }
-        return .init(pi: showPi, cli: showClaudeCLI, app: showClaudeApp, limits: showLimits, confetti: showConfetti)
+    // The choice is about what the menu showed as on.
+    func toggle(_ source: SessionSource) {
+        let on = followed.symmetricDifference([source])
+        guard installed.contains(source), !on.isEmpty else { return }
+        for s in installed {
+            if on.contains(s) { hidden.remove(s) } else { hidden.insert(s) }
+            UserDefaults.standard.set(on.contains(s), forKey: s.rawValue)
+        }
+        wantedAt = Date()
+        reloadSources()
+        evaluate()
+        refreshNotch()
     }
 
     func reloadClaude() {
-        guard followsClaude else { return }
-        let (loaded, removed) = SessionRules.loadSessions(stateDir: claudeDir, mtimes: &claudeMTimes) { [showClaudeCLI, showClaudeApp] file, id in
-            Session(claude: file, id: id).flatMap { ($0.source == .claudeCLI ? showClaudeCLI : showClaudeApp) ? $0 : nil }
+        guard FileManager.default.fileExists(atPath: claudeDir) else { return }
+        let (loaded, removed) = SessionRules.loadSessions(stateDir: claudeDir, mtimes: &claudeMTimes) { [unfollowed] file, id in
+            Session(claude: file, id: id).flatMap { unfollowed.contains($0.source) ? nil : $0 }
         }
         for id in removed { forget("claude-" + id) }
         for (id, s) in loaded { sessions[id] = s }
@@ -36,22 +42,22 @@ extension StatusController {
         claudeMTimes = [:]
         reloadSessions()
         followAgents()
-        if !(followsClaude && showLimits) { usage.forget() }
+        if !(claudeHasRun && showLimits) { usage.forget() }
     }
 
     // The Dashboard counts what the session list follows.
     func followAgents() {
-        dashboard.setAgents(Set((followsPi ? [.pi] : []) + (followsClaude ? [.claude] : [])))
+        dashboard.setAgents(Set((followed.contains(.pi) || !claudeHasRun ? [.pi] : []) + (claudeHasRun ? [.claude] : [])))
     }
 
     // MARK: limits
 
     func refreshLimits() {
         let now = Date().timeIntervalSince1970
-        if followsClaude, showLimits { usage.tick(now: now, watched: notch.isOpen || panelIsOpen) }
+        if claudeHasRun, showLimits { usage.tick(now: now, watched: notch.isOpen || panelIsOpen) }
         notch.limits = usage.limits
         // The news waits for someone to see it: a reset is often at night.
-        guard !resets.isEmpty, notch.ask == nil, !panelIsOpen, userIsHere() else { return }
+        guard !resets.isEmpty, notch.ask == nil, notch.guide == nil, !panelIsOpen, userIsHere() else { return }
         let (title, text) = ClaudeLimits.news(resets)
         resets = []
         notch.tell(title: title, text: text)

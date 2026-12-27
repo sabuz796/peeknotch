@@ -81,7 +81,7 @@ test("pi-statusbar extension state machine", async (t) => {
 	const stateFile = path.join(statusDir, "state.d", "sess-1.json");
 	const readState = () => JSON.parse(fs.readFileSync(stateFile, "utf8"));
 	const stateDirPath = path.join(statusDir, "state.d");
-	const TOTAL = 54;
+	const TOTAL = 52;
 	const done = [];
 
 	function step(name, fn) {
@@ -170,7 +170,6 @@ test("pi-statusbar extension state machine", async (t) => {
 		step("G session_info_changed keeps the state", () => {
 			assert.strictEqual(renamed.state, "done");
 			assert.strictEqual(renamed.label, "Done");
-			assert.strictEqual(renamed.started, true);
 			assert.strictEqual(renamed.startedAt, 0);
 		});
 
@@ -253,7 +252,7 @@ test("pi-statusbar extension state machine", async (t) => {
 			state: "done", label: "Done", project: "x", cwd: "/tmp",
 			sessionId: "sess-1", terminalApp: "cmux",
 			terminalWindowId: "pane:999", terminalWorkspaceId: "workspace:9",
-			pid: process.pid, started: true, ts: Math.floor(Date.now() / 1000),
+			pid: process.pid, ts: Math.floor(Date.now() / 1000),
 		}));
 		paneCb();
 		await new Promise((resolve) => setTimeout(resolve, 60));
@@ -287,7 +286,6 @@ test("pi-statusbar extension state machine", async (t) => {
 		});
 		step("O the seed keeps its idle state", () => {
 			assert.strictEqual(seeded.state, "idle");
-			assert.strictEqual(seeded.started, false);
 		});
 
 		// P. The first prompt names an unnamed session, and only the first.
@@ -306,10 +304,6 @@ test("pi-statusbar extension state machine", async (t) => {
 		step("P a resumed session has its first prompt from the start", () =>
 			assert.strictEqual(JSON.parse(fs.readFileSync(path.join(statusDir, "state.d", "sess-3.json"), "utf8")).firstMessage,
 				"resumed work"));
-		const started3 = () => JSON.parse(fs.readFileSync(path.join(statusDir, "state.d", "sess-3.json"), "utf8")).started;
-		step("P a resumed session stays out of the list until it is used", () => assert.strictEqual(started3(), false));
-		await handlers.session_start({ reason: "reload" }, ctx3);
-		step("P /reload keeps a session with a conversation in the list", () => assert.strictEqual(started3(), true));
 		step("P an expanded skill reads as it was typed", () =>
 			assert.strictEqual(promptStart({ role: "user",
 				content: '<skill name="rex" location="/x">\nlong body\n</skill>\n\nopen a tab' }), "/skill:rex open a tab"));

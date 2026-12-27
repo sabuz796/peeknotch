@@ -190,11 +190,12 @@ final class SessionRulesTests: XCTestCase {
         XCTAssertEqual(SessionRules.ancestors(1), [1])
     }
 
-    // The switch for Pi is in a menu section that needs Claude's folder.
-    func testPiIsFollowedAgainWhenClaudeIsGone() {
-        XCTAssertTrue(SessionRules.followsPi(setting: true, claudeFolder: true))
-        XCTAssertFalse(SessionRules.followsPi(setting: false, claudeFolder: true))
-        XCTAssertTrue(SessionRules.followsPi(setting: false, claudeFolder: false))
+    func testWhatIsFollowed() {
+        XCTAssertEqual(SessionRules.followed(installed: [], hidden: [.pi]), [])
+        XCTAssertEqual(SessionRules.followed(installed: [.pi, .claudeApp], hidden: [.pi, .claudeCLI]), [.claudeApp])
+        XCTAssertEqual(SessionRules.followed(installed: [.pi], hidden: [.pi]), [.pi], "Claude Code is gone, so Pi is back")
+        XCTAssertEqual(SessionRules.followed(installed: [.claudeCLI, .claudeApp], hidden: [.claudeCLI, .claudeApp]),
+                       [.claudeCLI, .claudeApp], "never nothing, also without Pi")
     }
 
     func testParentPid() {

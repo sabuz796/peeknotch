@@ -105,15 +105,14 @@ enum LanguageMarks {
                        alpha: 1)
     }
 
-    static func tinted(_ mark: Mark, dark: Bool, size: CGFloat) -> NSImage {
-        let key = "\(mark.asset)-\(dark)-\(Int(size))"
+    static func tinted(_ mark: Mark, size: CGFloat) -> NSImage {
+        let key = "\(mark.asset)-\(Int(size))"
         if let cached = tintCache[key] { return cached }
-        let color = dark ? lightened(mark.color) : mark.color
         let out = NSImage(size: NSSize(width: size, height: size))
         out.lockFocus()
         let rect = NSRect(x: 0, y: 0, width: size, height: size)
         mark.image.draw(in: rect)
-        color.set()
+        lightened(mark.color).set()
         rect.fill(using: .sourceIn)
         out.unlockFocus()
         tintCache[key] = out

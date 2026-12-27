@@ -24,6 +24,9 @@ public enum PiStatusBarApp {
 
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
+        // Dark like the notch, whatever the Mac is set to. The bot in the menu
+        // bar still follows the menu bar.
+        app.appearance = NSAppearance(named: .darkAqua)
         let controller = StatusController()
 
         // Register for termination notifications to clean up PID file

@@ -32,7 +32,6 @@ final class ClaudeTests: XCTestCase {
         XCTAssertEqual(Session(claude: file("something new"), id: "1")?.state, "done")
         let unused = Session(claude: file("idle", prompted: false), id: "1")
         XCTAssertEqual(unused?.state, "idle")
-        XCTAssertEqual(unused?.started, false, "opened, never used: no row")
         XCTAssertNil(Session(claude: file("busy", entrypoint: "sdk-cli"), id: "1"), "a script, or this app's own question")
         XCTAssertNil(Session(claude: [:], id: "1"))
     }

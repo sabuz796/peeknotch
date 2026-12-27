@@ -23,7 +23,6 @@
  *   detail:     "middleware.ts" (what the running tool works on, "" otherwise),
  *   term_program: "iTerm.app" | "" (for click-to-focus, may be ""),
  *   pid:        12345 (this pi process; the app uses kill(pid,0) for liveness),
- *   started:    true (false only for a merely-opened session with no activity yet),
  *   startedAt:  1730000000 (unix sec the turn began, 0 = no clock),
  *   request:    { id, command } while a risky command waits for a yes, else null,
  *   ts:         1730000005 (unix sec of this write)
@@ -104,7 +103,6 @@ interface StatusFile {
 	terminalWindowId: string;
 	terminalWorkspaceId: string;
 	pid: number;
-	started: boolean;
 	startedAt: number;
 	request: PermissionRequest | null;
 	ts: number;
@@ -343,7 +341,7 @@ function writeState(
 	pi: ExtensionAPI,
 	state: State,
 	label: string,
-	opts: { freshClock?: boolean; started?: boolean; remember?: boolean; clock?: number } = {},
+	opts: { freshClock?: boolean; remember?: boolean; clock?: number } = {},
 ): void {
 	const id = sessionIdOf(ctx);
 	const prev = readPrev(id);
@@ -375,7 +373,6 @@ function writeState(
 		terminalWindowId: typeof prev.terminalWindowId === "string" ? prev.terminalWindowId : "",
 		terminalWorkspaceId: typeof prev.terminalWorkspaceId === "string" ? prev.terminalWorkspaceId : "",
 		pid: process.pid,
-		started: opts.started ?? (typeof prev.started === "boolean" ? prev.started : true),
 		startedAt,
 		request: state === "permission" ? (requests.get(id) ?? null) : null,
 		ts: now,
@@ -390,7 +387,7 @@ function writeState(
 					if (prompting.has(sid)) continue;
 					const g = lastGood.get(sid);
 					if (!g || (g.state !== "thinking" && g.state !== "tool")) continue;
-					writeState(sctx, pi, g.state, g.label, { started: true, remember: false });
+					writeState(sctx, pi, g.state, g.label, { remember: false });
 				}
 			}, HEARTBEAT_MS);
 			// Must not hold the runtime open on its own.
@@ -606,7 +603,7 @@ async function askPermission(pi: ExtensionAPI, ctx: ExtensionContext, command: s
 		// "No" comes first, so an Enter typed as the dialog opens is not a yes.
 		const choice = ctx.ui.select(`Risky command:\n\n  ${visible(command)}\n\nAllow it?`, ["No", "Yes"], { signal });
 		// ui_prompt_start writes this too, but not when another dialog is already open.
-		writeState(ctx, pi, "permission", "Awaiting input", { started: true, remember: false });
+		writeState(ctx, pi, "permission", "Awaiting input", { remember: false });
 		const typed = await choice;
 		const allowed = typed === undefined ? answer === true && !ctx.signal?.aborted : typed === "Yes";
 		log("info", "permission-answered", { sessionId: sid, allowed, from: typed === undefined && answer !== undefined ? "app" : "terminal" });
@@ -616,7 +613,7 @@ async function askPermission(pi: ExtensionAPI, ctx: ExtensionContext, command: s
 		requests.delete(sid);
 		takeAnswer(request.id);
 		// Another dialog is still open: keep waiting, but without this request.
-		if (prompting.has(sid)) writeState(ctx, pi, "permission", "Awaiting input", { started: true, remember: false });
+		if (prompting.has(sid)) writeState(ctx, pi, "permission", "Awaiting input", { remember: false });
 	}
 }
 
@@ -631,17 +628,15 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on(
 		"session_start",
-		safe((ctx, event) => {
+		safe((ctx) => {
 			// A new session voids a prior explicit Quit.
 			try {
 				fs.rmSync(QUIT_MARKER, { force: true });
 			} catch {}
 			sweepStale();
 			sweepAnswers();
-			// Seed an idle file: counts the session for launch + liveness, and
-			// clears any frozen state from a resume. started:false keeps a
-			// merely-opened session out of the dropdown until real activity; a
-			// /reload in the middle of a conversation is not a new opening.
+			// Seed an idle file: shows the session as soon as it is open, and
+			// clears any frozen state from a resume.
 			const id = sessionIdOf(ctx);
 			const cwd = ctx.cwd || "";
 			const now = Math.floor(Date.now() / 1000);
@@ -674,7 +669,6 @@ export default function (pi: ExtensionAPI) {
 				terminalWindowId: "",
 				terminalWorkspaceId: "",
 				pid: process.pid,
-				started: (event as { reason?: string } | undefined)?.reason === "reload" && firstMessages.has(id),
 				startedAt: 0,
 				request: null,
 				ts: now,
@@ -689,9 +683,9 @@ export default function (pi: ExtensionAPI) {
 		}),
 	);
 
-	// A run starts: fresh clock, real activity (visible in dropdown).
+	// A run starts: fresh clock, real activity.
 	const onRunStart = (ctx: ExtensionContext) => {
-		writeState(ctx, pi, "thinking", "Thinking…", { freshClock: true, started: true });
+		writeState(ctx, pi, "thinking", "Thinking…", { freshClock: true });
 		ensureAppRunning();
 	};
 	pi.on("agent_start", safe(onRunStart));
@@ -707,20 +701,20 @@ export default function (pi: ExtensionAPI) {
 			const start = firstMessages.has(id) ? "" : promptStart(event.message);
 			if (!start) return;
 			firstMessages.set(id, start);
-			writeState(ctx, pi, "thinking", "Thinking…", { started: true });
+			writeState(ctx, pi, "thinking", "Thinking…");
 		} catch {}
 	});
 
 	// Later turns / tool round-trips: thinking, keep the turn clock.
 	pi.on(
 		"turn_start",
-		safe((ctx) => writeState(ctx, pi, "thinking", "Thinking…", { started: true })),
+		safe((ctx) => writeState(ctx, pi, "thinking", "Thinking…")),
 	);
 	// Skip nested ends too: the parent tool is still running.
 	pi.on("tool_execution_end", async (event, ctx) => {
 		try {
 			if (event.parentToolCallId) return;
-			writeState(ctx, pi, "thinking", "Thinking…", { started: true });
+			writeState(ctx, pi, "thinking", "Thinking…");
 		} catch {}
 	});
 
@@ -731,9 +725,7 @@ export default function (pi: ExtensionAPI) {
 			if (event.parentToolCallId) return;
 			const name = event.toolName || "";
 			details.set(sessionIdOf(ctx), toolDetail(event.args));
-			writeState(ctx, pi, "tool", TOOL_LABELS[name] || (name ? `Using ${name}` : "Using tool"), {
-				started: true,
-			});
+			writeState(ctx, pi, "tool", TOOL_LABELS[name] || (name ? `Using ${name}` : "Using tool"));
 		} catch {}
 	});
 
@@ -761,7 +753,7 @@ export default function (pi: ExtensionAPI) {
 		"ui_prompt_start",
 		safe((ctx) => {
 			prompting.add(sessionIdOf(ctx));
-			writeState(ctx, pi, "permission", "Awaiting input", { started: true, remember: false });
+			writeState(ctx, pi, "permission", "Awaiting input", { remember: false });
 			// In the menu bar the app quits after 5 idle minutes; a prompt must bring it back.
 			ensureAppRunning();
 		}),
@@ -775,18 +767,18 @@ export default function (pi: ExtensionAPI) {
 			// "done" marks the moment a run finished, not a state to come back to:
 			// restoring it makes the app read permission -> done as a new finish.
 			if (!g || g.state === "done") {
-				writeState(ctx, pi, "idle", "", { started: true });
+				writeState(ctx, pi, "idle", "");
 				return;
 			}
-			writeState(ctx, pi, g.state, g.label, { started: true, clock: g.startedAt });
+			writeState(ctx, pi, g.state, g.label, { clock: g.startedAt });
 		} catch {}
 	});
 
 	// Full run settled. aborted (Esc) → idle, else done.
 	pi.on("agent_settled", async (event, ctx) => {
 		try {
-			if (event.aborted) writeState(ctx, pi, "idle", "", { started: true });
-			else writeState(ctx, pi, "done", "Done", { started: true });
+			if (event.aborted) writeState(ctx, pi, "idle", "");
+			else writeState(ctx, pi, "done", "Done");
 		} catch {}
 	});
 

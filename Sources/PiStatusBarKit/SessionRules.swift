@@ -59,7 +59,6 @@ struct Session {
     var terminalWindowId: String
     var terminalWorkspaceId: String
     var pid: Int32
-    var started: Bool
     var startedAt: Double
     var request: PermissionRequest?
     var ts: Double
@@ -82,7 +81,6 @@ struct Session {
         self.terminalWindowId = o["terminalWindowId"] as? String ?? ""
         self.terminalWorkspaceId = o["terminalWorkspaceId"] as? String ?? ""
         self.pid = sanePid(o["pid"]) ?? 0
-        self.started = o["started"] as? Bool ?? true
         self.startedAt = saneSeconds(o["startedAt"])
         self.request = PermissionRequest(json: o["request"])
         self.ts = saneSeconds(o["ts"])
@@ -270,8 +268,11 @@ enum SessionRules {
     // The process itself, then each one above it.
     static func ancestors(_ pid: Int32) -> [Int32] { Array(sequence(first: pid, next: parentPid).prefix(16)) }
 
-    // Where Claude Code is gone, so is the menu that turns Pi back on.
-    static func followsPi(setting: Bool, claudeFolder: Bool) -> Bool { setting || !claudeFolder }
+    // Installed and not turned off. Never nothing while something is installed:
+    // a bot that follows nothing would only leave.
+    static func followed(installed: Set<SessionSource>, hidden: Set<SessionSource>) -> Set<SessionSource> {
+        installed.isSubset(of: hidden) ? installed : installed.subtracting(hidden)
+    }
 
     // MARK: files
 

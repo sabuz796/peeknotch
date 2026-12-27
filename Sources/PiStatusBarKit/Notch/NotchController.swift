@@ -16,6 +16,7 @@ final class NotchController: NSObject {
     private var menu: NSMenu? // open under the bot; the bar stays open behind it
     private(set) var ask: NotchRules.Ask?
     private(set) var hasNews = false // a Claude limit started over
+    private(set) var guide: Guide? // nothing to show yet, and how to begin
     private(set) var done: NotchRules.Card? // a turn just finished
     var limits: [ClaudeLimit] = [] // shown with the next update
     private var shownAt: TimeInterval = 0
@@ -28,6 +29,7 @@ final class NotchController: NSObject {
     var focusRequested: (String) -> Void = { _ in }
     var dashboardRequested: () -> Void = {}
     var claudeRequested: () -> Void = {}
+    var guideClicked: (Guide.Button) -> Void = { _ in }
     var settingsRequested: () -> Void = {}
     var popUp: (NSMenu, NSPoint) -> Void = { $0.popUp(positioning: nil, at: $1, in: nil) }
     var card: (String) -> NotchRules.Card? = { _ in nil }
@@ -35,7 +37,7 @@ final class NotchController: NSObject {
     var clock: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
 
     var isOpen: Bool { isHovered || opensItself }
-    private var opensItself: Bool { ask != nil || hasNews || done != nil }
+    private var opensItself: Bool { ask != nil || hasNews || done != nil || (guide != nil && !isCovered) }
     var view: NotchView { content }
 
     func setOn(_ on: Bool) {
@@ -55,6 +57,10 @@ final class NotchController: NSObject {
                 self?.dropNews()
                 if open { self?.claudeRequested() }
             }
+            content.guideButtons.clicked = { [weak self] button in
+                if button == .ok || button == .login { self?.show(guide: nil) }
+                self?.guideClicked(button)
+            }
             content.settingsClicked = { [weak self] in self?.settingsRequested() }
             render(animated: false)
             panel.orderFrontRegardless()
@@ -64,6 +70,7 @@ final class NotchController: NSObject {
             ask = nil
             hasNews = false
             done = nil
+            guide = nil
             panel.orderOut(nil)
         }
     }
@@ -95,6 +102,7 @@ final class NotchController: NSObject {
             isHovered = false
             picked = nil
             done = nil
+            dropReady()
         }
         // Off the screen it gets no mouse events, and lets clicks through.
         if isAway, !panel.isVisible, isUnderMouse { perform(#selector(arrive), with: nil, afterDelay: 0.2) }
@@ -131,7 +139,7 @@ final class NotchController: NSObject {
 
     // Opens by itself for a few seconds, unless a question or the panel is there.
     func tell(title: String, text: String) {
-        guard isOn, ask == nil, !isCovered else { return }
+        guard isOn, ask == nil, guide == nil, !isCovered else { return }
         content.showNews(title: title, text: text)
         hasNews = true
         done = nil
@@ -161,6 +169,22 @@ final class NotchController: NSObject {
         render(animated: true)
     }
 
+    // The welcome stays until something is installed. The one that says what to
+    // start goes by itself, unless the mouse is on it.
+    func show(guide new: Guide?) {
+        guard isOn, new != guide else { return }
+        guide = new
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(guideIsOver), object: nil)
+        if let new {
+            hasNews = false
+            content.show(guide: new)
+            if !new.isWelcome { perform(#selector(guideIsOver), with: nil, afterDelay: 10) }
+        }
+        render(animated: true)
+    }
+    @objc private func guideIsOver() { if !isHovered { show(guide: nil) } }
+    private func dropReady() { if guide?.isWelcome == false { guide = nil } }
+
     // MARK: hover
 
     private var isUnderMouse: Bool { target.insetBy(dx: -2, dy: -2).contains(mouse()) }
@@ -181,6 +205,7 @@ final class NotchController: NSObject {
         if !hovered {
             picked = nil
             done = nil
+            dropReady()
         }
         render(animated: true)
     }
@@ -195,6 +220,7 @@ final class NotchController: NSObject {
             picked = nil
             hasNews = false
             done = nil
+            dropReady()
             render(animated: false)
         } else if isUnderMouse {
             setHovered(true)
@@ -239,7 +265,7 @@ final class NotchController: NSObject {
         let capsule = notch == 0 && !isOpen
         if notch == 0 { bar = NotchRules.capsuleHeight(menuBar: screen.frame.maxY - screen.visibleFrame.maxY) }
         content.room = screen.frame.maxY - bar - screen.visibleFrame.minY
-        content.setOpen(isOpen, hovered: isHovered, news: hasNews, done: done != nil, capsule: capsule, barHeight: bar)
+        content.setOpen(isOpen, hovered: isHovered, news: hasNews || guide != nil, done: done != nil, capsule: capsule, barHeight: bar)
         settle()
         // Over a full-screen app only when it opens by itself.
         let spaces: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]

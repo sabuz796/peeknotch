@@ -41,7 +41,8 @@ final class NotchView: NSView {
 
     var hoverChanged: (Bool) -> Void = { _ in }
     let limits = ClaudeLimitsView()
-    let news = NSStackView() // a Claude limit started over
+    let news = NSStackView() // a Claude limit started over, or how to begin
+    let guideButtons = GuideButtons()
     let openClaude = NotchButton("Open Claude", fill: .white, text: .black)
     let dismiss = NotchButton("OK", fill: NSColor(white: 0.2, alpha: 1), text: .white)
     private(set) var countsDown = false
@@ -58,7 +59,8 @@ final class NotchView: NSView {
     private let mini = SessionMarkView(state: .idle)
     private let project = panelLabel("", font: .systemFont(ofSize: 12), color: .secondaryLabelColor)
     private let newsTitle = panelLabel("", font: .systemFont(ofSize: 15, weight: .semibold))
-    private let newsText = panelLabel("", color: .secondaryLabelColor)
+    private let newsText = NSTextField(wrappingLabelWithString: "")
+    private let newsButtons = NSStackView()
     private var hasLimits = false
     private let title = panelLabel("Wants to run a risky command", font: .systemFont(ofSize: 14, weight: .semibold))
     private let note = panelLabel("", font: .systemFont(ofSize: 12), color: .secondaryLabelColor)
@@ -313,16 +315,28 @@ final class NotchView: NSView {
     func showNews(title: String, text: String) {
         newsTitle.stringValue = title
         newsText.stringValue = text
+        (newsButtons.isHidden, guideButtons.isHidden) = (false, true)
         openClaude.isHidden = NSWorkspace.shared.urlForApplication(withBundleIdentifier: claudeAppID) == nil
+    }
+
+    func show(guide: Guide) {
+        newsTitle.stringValue = guide.title
+        newsText.stringValue = guide.text
+        guideButtons.show(guide.buttons)
+        (newsButtons.isHidden, guideButtons.isHidden) = (true, false)
     }
 
     private func buildNews() {
         news.orientation = .vertical
         news.alignment = .leading
         news.spacing = 4
-        let buttons = NSStackView(views: [openClaude, dismiss])
-        buttons.spacing = 8
-        for v in [newsTitle, newsText, buttons] as [NSView] { news.addArrangedSubview(v) }
+        newsText.font = .systemFont(ofSize: 13)
+        newsText.textColor = .secondaryLabelColor
+        newsText.isSelectable = false
+        newsText.preferredMaxLayoutWidth = Self.inner
+        [openClaude, dismiss].forEach(newsButtons.addArrangedSubview)
+        newsButtons.spacing = 8
+        for v in [newsTitle, newsText, newsButtons, guideButtons] as [NSView] { news.addArrangedSubview(v) }
         news.setCustomSpacing(12, after: newsText)
         for b in [openClaude, dismiss] {
             b.target = self

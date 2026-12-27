@@ -7,8 +7,16 @@ import Foundation
 // if they change; that is the supported way, but starts a process on every read.
 let claudeAppID = "com.anthropic.claudefordesktop"
 
-enum SessionSource {
-    case pi, claudeCLI, claudeApp
+enum SessionSource: String, CaseIterable {
+    case pi = "showPi", claudeCLI = "showClaudeCLI", claudeApp = "showClaudeApp" // the settings' keys
+
+    var title: String {
+        switch self {
+        case .pi: "Pi"
+        case .claudeCLI: "Claude CLI"
+        case .claudeApp: "Claude App"
+        }
+    }
 
     // nil for a script, or this app's own question about the limits.
     init?(entrypoint: Any?) {
@@ -33,8 +41,7 @@ extension Session {
         self.init(json: ["state": state, "label": state == "permission" ? "Awaiting input" : "", "sessionName": file["name"] as? String ?? "",
                          "cwd": file["cwd"] as? String ?? "",
                          "project": ((file["cwd"] as? String ?? "") as NSString).lastPathComponent,
-                         "pid": file["pid"] ?? 0, "started": prompted > 0 || state != "idle",
-                         "startedAt": prompted, "ts": seconds("statusUpdatedAt")], id: "claude-" + id)
+                         "pid": file["pid"] ?? 0, "startedAt": prompted, "ts": seconds("statusUpdatedAt")], id: "claude-" + id)
         self.source = source
         claudeLink = Self.claudeLink(file["hostSessionId"] as? String)
     }

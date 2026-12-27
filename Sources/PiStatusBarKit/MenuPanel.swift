@@ -151,7 +151,7 @@ private final class PanelSegment: NSButton {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-// A solid colour in the popover's own shape, arrow included. Its glass is pale
+// The notch's black in the popover's own shape, arrow included. Its glass is pale
 // until the panel is clicked, too pale for white text.
 // shortcut: the shape is copied from macOS 26 and 27, redraw it if theirs changes.
 final class PanelBackground: NSView {
@@ -169,7 +169,7 @@ final class PanelBackground: NSView {
             shape.curve(to: NSPoint(x: x + 20, y: y), controlPoint1: NSPoint(x: x + 6, y: bounds.maxY), controlPoint2: NSPoint(x: x + 10, y: y))
             shape.close()
         }
-        NSColor.windowBackgroundColor.setFill()
+        NSColor.black.setFill()
         shape.fill()
     }
 }
@@ -384,14 +384,6 @@ final class MenuPanelViewController: NSViewController {
         var showTimer: Bool
     }
 
-    struct ClaudeSettings {
-        var pi: Bool
-        var cli: Bool
-        var app: Bool
-        var limits: Bool
-        var confetti: Bool
-    }
-
     struct Settings {
         var openAtLogin = false
         var showTimer: Bool
@@ -400,13 +392,15 @@ final class MenuPanelViewController: NSViewController {
         var notch: Bool
         var permission: Bool
         var finish: Bool
-        // nil where Claude Code has never run, and then its sections are not offered.
-        var claude: ClaudeSettings?
+        var installed: Set<SessionSource> = []
+        var followed: Set<SessionSource> = []
+        var limits = false
+        var confetti = false
         // nil on a Mac without a Touch Bar, and then its section is not offered.
         var touchBar: TouchBarSettings?
 
         static let off = Settings(showTimer: false, showText: false, hideWhenIdle: false, notch: false,
-                                  permission: false, finish: false, claude: nil, touchBar: nil)
+                                  permission: false, finish: false, touchBar: nil)
     }
 
     // Data and actions come from StatusController; the panel owns no state,
@@ -414,6 +408,7 @@ final class MenuPanelViewController: NSViewController {
     var rows: () -> [SessionRow] = { [] }
     var limits: () -> [ClaudeLimit] = { [] }
     var settings: () -> Settings = { .off }
+    var guideClicked: (Guide.Button) -> Void = { _ in }
     var toggled: (String) -> Void = { _ in }
     var focusSessionRequested: (String) -> Void = { _ in }
     var reportRequested: () -> Void = {}
@@ -598,16 +593,23 @@ final class MenuPanelViewController: NSViewController {
         }
         bot.append(toggle("Hide After 5 Minutes", "hideWhenIdle", s.hideWhenIdle))
 
-        var all = [sub("Bot", "face.smiling", bot)]
-        if let c = s.claude {
-            // The last one stays: a bot that follows nothing would only leave.
-            let one = [c.pi, c.cli, c.app].filter { $0 }.count == 1, claude = c.cli || c.app
-            all += [sub("Sessions", "list.bullet", [toggle("Pi", "showPi", c.pi, enabled: !(one && c.pi)),
-                                                    toggle("Claude CLI", "showClaudeCLI", c.cli, enabled: !(one && c.cli)),
-                                                    toggle("Claude App", "showClaudeApp", c.app, enabled: !(one && c.app))]),
-                    sub("Claude Limits", "gauge", [toggle("Show Limits", "claudeLimits", c.limits, enabled: claude),
-                                                   toggle("Confetti at Reset", "confetti", c.confetti, enabled: c.limits && claude)])]
+        func source(_ source: SessionSource) -> NSMenuItem {
+            let on = s.followed.contains(source), last = s.followed == [source], missing = !s.installed.contains(source)
+            let i = toggle(source.title, source.rawValue, on, enabled: !last && !missing)
+            guard last || missing else { return i }
+            let why = missing ? "Not Installed" : "Only One On"
+            i.toolTip = missing ? "You can turn it on once it is installed." : "It stays on, or PeekNotch would have nothing to show."
+            if #available(macOS 14.0, *) { i.badge = NSMenuItemBadge(string: why) } else { i.title += " (\(why))" }
+            return i
         }
+        let claude = !s.followed.isDisjoint(with: [.claudeCLI, .claudeApp])
+        let limits = sub("Claude Limits", "gauge", [toggle("Show Limits", "claudeLimits", s.limits),
+                                                    toggle("Confetti at Reset", "confetti", s.confetti, enabled: s.limits)])
+        limits.isEnabled = claude
+
+        var all = [sub("Bot", "face.smiling", bot),
+                   sub("Sessions", "list.bullet", SessionSource.allCases.map(source)),
+                   limits]
         // The Touch Bar has its own text and timer settings; they only apply while it is on.
         if let tb = s.touchBar {
             all.append(sub("Touch Bar", "laptopcomputer", [toggle("Show in Touch Bar", "touchBar", tb.on),
@@ -673,10 +675,20 @@ final class MenuPanelViewController: NSViewController {
     private func emptyState() -> NSView {
         let holder = NSView()
         let mark = SessionMarkView(state: .idle)
-        let title = panelLabel("No sessions", font: .systemFont(ofSize: 13, weight: .medium))
-        let hint = panelLabel("Start pi or claude and it shows up here.", font: .systemFont(ofSize: 12),
-                              color: .secondaryLabelColor)
-        [mark, title, hint].forEach(holder.addSubview)
+        let guide = Guide(followed: settings().followed)
+        let title = panelLabel(guide.isWelcome ? guide.title : "No sessions", font: .systemFont(ofSize: 13, weight: .medium))
+        let hint = NSTextField(wrappingLabelWithString: guide.text)
+        hint.font = .systemFont(ofSize: 12)
+        hint.textColor = .secondaryLabelColor
+        hint.alignment = .center
+        hint.isSelectable = false
+        hint.preferredMaxLayoutWidth = 280
+        hint.translatesAutoresizingMaskIntoConstraints = false
+        let buttons = GuideButtons()
+        buttons.show(guide.isWelcome ? guide.buttons : [])
+        buttons.clicked = { [weak self] in self?.guideClicked($0) }
+        buttons.translatesAutoresizingMaskIntoConstraints = false
+        [mark, title, hint, buttons].forEach(holder.addSubview)
         NSLayoutConstraint.activate([
             mark.topAnchor.constraint(equalTo: holder.topAnchor, constant: 14),
             mark.centerXAnchor.constraint(equalTo: holder.centerXAnchor),
@@ -684,7 +696,11 @@ final class MenuPanelViewController: NSViewController {
             title.centerXAnchor.constraint(equalTo: holder.centerXAnchor),
             hint.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 2),
             hint.centerXAnchor.constraint(equalTo: holder.centerXAnchor),
-            hint.bottomAnchor.constraint(equalTo: holder.bottomAnchor, constant: -18),
+            hint.widthAnchor.constraint(equalToConstant: 280),
+            buttons.topAnchor.constraint(equalTo: hint.bottomAnchor, constant: guide.isWelcome ? 12 : 0),
+            buttons.centerXAnchor.constraint(equalTo: holder.centerXAnchor),
+            buttons.heightAnchor.constraint(equalToConstant: guide.isWelcome ? 32 : 0),
+            buttons.bottomAnchor.constraint(equalTo: holder.bottomAnchor, constant: -18),
         ])
         return holder
     }
