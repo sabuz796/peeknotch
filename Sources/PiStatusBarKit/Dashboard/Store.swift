@@ -64,6 +64,16 @@ final class DashboardStore {
         contributions = cache.contributions
         archive = cache.archive
         partial = cache.partial ?? false
+        // Saved before there were hours: today's files are read once more.
+        let today = DayKey.key(Date())
+        for path in cursors.keys {
+            guard let day = (contributions[path] ?? archive[path])?.byDay[today],
+                  (day.byHour ?? [:]).values.reduce(0, +) != day.tokens.total else { continue }
+            contributions[path] = nil
+            archive[path] = nil
+            cursors[path] = nil
+            partial = true // all of them in the first pass
+        }
         lastPassSnapshot = cache.snapshot
         DispatchQueue.main.async { [weak self] in self?.snapshot = cache.snapshot }
     }

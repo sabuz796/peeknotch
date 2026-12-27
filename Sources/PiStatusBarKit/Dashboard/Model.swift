@@ -26,6 +26,8 @@ struct DayBucket: Codable, Equatable {
     var costByModel: [String: Double] = [:]
     var toolCalls: [String: Int] = [:]
     var linesByLanguage: [String: Int] = [:]
+    // Tokens per hour, 0 to 23. nil in a cache from before there were hours.
+    var byHour: [Int: Int]?
 
     static func + (a: DayBucket, b: DayBucket) -> DayBucket {
         var out = DayBucket()
@@ -39,6 +41,7 @@ struct DayBucket: Codable, Equatable {
         for (k, v) in b.toolCalls { out.toolCalls[k, default: 0] += v }
         for (k, v) in a.linesByLanguage { out.linesByLanguage[k, default: 0] += v }
         for (k, v) in b.linesByLanguage { out.linesByLanguage[k, default: 0] += v }
+        if a.byHour != nil || b.byHour != nil { out.byHour = (a.byHour ?? [:]).merging(b.byHour ?? [:], uniquingKeysWith: +) }
         return out
     }
 }
@@ -109,7 +112,7 @@ struct RankedEntry: Codable, Equatable {
 }
 
 struct DayUsage: Codable, Equatable {
-    var day: String
+    var day: String // or an hour, "13:00"
     var tokens: Int
     var cost: Double
     var claude = 0 // of the tokens
@@ -126,6 +129,8 @@ struct DashboardSnapshot: Codable, Equatable {
     var sessions = 0, activeDays = 0
     var tokens = TokenTotals(), cost = CostTotals()
     var days: [DayUsage] = []
+    // Today's 24 hours, when it is the only day: one column says nothing.
+    var hours: [DayUsage]?
     var models: [RankedEntry] = []
     var projects: [RankedEntry] = []
     var languages: [LanguageEntry] = []
@@ -176,5 +181,11 @@ enum DayKey {
     }()
 
     static func key(_ date: Date) -> String { formatter.string(from: date) }
+    static func hour(_ date: Date) -> Int { calendar.component(.hour, from: date) }
+    private static let calendar: Calendar = {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = formatter.timeZone
+        return c
+    }()
     static func date(_ key: String) -> Date? { formatter.date(from: key) }
 }

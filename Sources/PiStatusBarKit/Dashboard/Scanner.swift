@@ -164,8 +164,7 @@ final class Scanner {
             bucket.toolCalls[name, default: 0] += 1
             if let args = item["arguments"] as? [String: Any] { countLines(tool: name, args: args, into: &bucket) }
         }
-        let day = dayKey(in: raw)
-        contribution.byDay[day] = (contribution.byDay[day] ?? DayBucket()) + bucket
+        add(bucket, at: date(in: raw), to: &contribution)
     }
 
     // The same numbers from a Claude Code transcript. What was said stays in the
@@ -198,18 +197,24 @@ final class Scanner {
             bucket.toolCalls[name, default: 0] += 1
             if let args = item["input"] as? [String: Any] { countLines(tool: name.lowercased(), args: args, into: &bucket) }
         }
-        let day = (json["timestamp"] as? String).flatMap(day(from:)) ?? ""
+        add(bucket, at: (json["timestamp"] as? String).flatMap(date(from:)), to: &contribution)
+    }
+
+    private func add(_ bucket: DayBucket, at date: Date?, to contribution: inout FileContribution) {
+        var bucket = bucket
+        if let date, bucket.tokens.total > 0 { bucket.byHour = [DayKey.hour(date): bucket.tokens.total] }
+        let day = date.map(DayKey.key) ?? ""
         contribution.byDay[day] = (contribution.byDay[day] ?? DayBucket()) + bucket
     }
 
-    // The day a line belongs to, read without parsing the whole object. A tool
+    // The time a line belongs to, read without parsing the whole object. A tool
     // result body is the bulk of the file and carries no timestamp of its own.
-    private func dayKey(in raw: Data) -> String {
-        guard let key = raw.range(of: timestampKey) else { return "" }
+    private func date(in raw: Data) -> Date? {
+        guard let key = raw.range(of: timestampKey) else { return nil }
         let start = key.upperBound
         guard let end = raw[start...].firstIndex(of: 0x22),
-              let stamp = String(data: raw[start..<end], encoding: .utf8) else { return "" }
-        return day(from: stamp) ?? ""
+              let stamp = String(data: raw[start..<end], encoding: .utf8) else { return nil }
+        return date(from: stamp)
     }
 
     private func fold(tokens count: Int, cost: Double, model: Any?, into bucket: inout DayBucket) {
@@ -257,8 +262,7 @@ final class Scanner {
         (value as? NSNumber)?.doubleValue ?? 0
     }
 
-    private func day(from timestamp: String) -> String? {
-        guard let date = isoFractional.date(from: timestamp) ?? isoPlain.date(from: timestamp) else { return nil }
-        return DayKey.key(date)
+    private func date(from timestamp: String) -> Date? {
+        isoFractional.date(from: timestamp) ?? isoPlain.date(from: timestamp)
     }
 }

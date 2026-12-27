@@ -39,12 +39,14 @@ func buildSnapshot(_ contributions: [FileContribution], range: StatsRange,
     var toolNames: [String: String] = [:]
     var languages: [String: Accumulator] = [:]
     var days: [String: Accumulator] = [:]
+    var hours: [Int: Accumulator] = [:]
+    let today = DayKey.key(now)
     var sessions = 0
 
     for contribution in contributions where agents.contains(contribution.agent) {
-        if let today = contribution.byDay[DayKey.key(now)] {
-            snapshot.today = snapshot.today + today.tokens
-            snapshot.todayCost = snapshot.todayCost + today.cost
+        if let bucket = contribution.byDay[today] {
+            snapshot.today = snapshot.today + bucket.tokens
+            snapshot.todayCost = snapshot.todayCost + bucket.cost
         }
         guard snapshot.shown == nil || snapshot.shown == contribution.agent else { continue }
         let isClaude = contribution.agent == .claude
@@ -87,6 +89,12 @@ func buildSnapshot(_ contributions: [FileContribution], range: StatsRange,
             dayEntry.cost += bucket.cost.total
             if isClaude { dayEntry.claude += bucket.tokens.total }
             days[day] = dayEntry
+            if day == today {
+                for (hour, tokens) in bucket.byHour ?? [:] {
+                    hours[hour, default: Accumulator()].tokens += tokens
+                    if isClaude { hours[hour]?.claude += tokens }
+                }
+            }
 
             projectTokens += bucket.tokens.total
             projectCost += bucket.cost.total
@@ -136,6 +144,11 @@ func buildSnapshot(_ contributions: [FileContribution], range: StatsRange,
         .sorted { $0.lines == $1.lines ? $0.name < $1.name : $0.lines > $1.lines }
 
     snapshot.days = series(days, cutoff: cutoff, now: now)
+    if snapshot.days.map(\.day) == [today] {
+        snapshot.hours = (0..<24).map {
+            DayUsage(day: String(format: "%02d:00", $0), tokens: hours[$0]?.tokens ?? 0, cost: 0, claude: hours[$0]?.claude ?? 0)
+        }
+    }
     return snapshot
 }
 

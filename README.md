@@ -206,7 +206,7 @@ this uses private Touch Bar calls, the same ones other Touch Bar tools use. If a
 removes them, the Touch Bar bot goes away and the rest of the app keeps working.
 
 The **Dashboard** reads your Pi and Claude Code session history and shows totals for Today, 7 days, 30 days or all time:
-tokens used, cost, sessions, active days, tokens per day, and a ranking by model, project, language
+tokens used, cost, sessions, active days, tokens per day (per hour for Today), and a ranking by model, project, language
 or tool. Subagent runs add their tokens and cost but do not count as sessions of their own. It reads
 the history in the background and caches the result, so opening it is fast.
 

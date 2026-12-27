@@ -18,12 +18,12 @@ final class DashboardAgentsTests: XCTestCase {
 
     // One line of a reply: 1 + 2 + 30 + 400 tokens, on every line of it.
     private func line(_ id: String, _ block: [String: Any]? = nil, entrypoint: String = "cli", side: Bool = false,
-                      model: String = "claude-opus-5-6", tokens: Int = 400) -> String {
+                      model: String = "claude-opus-5-6", tokens: Int = 400, at date: Date = Date()) -> String {
         let message: [String: Any] = ["id": id, "model": model, "content": block.map { [$0] } ?? [],
                                       "usage": ["input_tokens": tokens > 0 ? 1 : 0, "output_tokens": tokens > 0 ? 2 : 0,
                                                 "cache_read_input_tokens": tokens, "cache_creation_input_tokens": tokens > 0 ? 30 : 0]]
         let json: [String: Any] = ["type": "assistant", "entrypoint": entrypoint, "cwd": "/w/shop", "isSidechain": side,
-                                   "timestamp": ISO8601DateFormatter().string(from: Date()), "message": message]
+                                   "timestamp": ISO8601DateFormatter().string(from: date), "message": message]
         return String(data: try! JSONSerialization.data(withJSONObject: json), encoding: .utf8)! + "\n"
     }
     private func tool(_ name: String, _ input: [String: Any] = [:]) -> [String: Any] {
@@ -38,8 +38,8 @@ final class DashboardAgentsTests: XCTestCase {
         h.write(Data(text.utf8))
         try? h.close()
     }
-    private func writePi() {
-        let stamp = ISO8601DateFormatter().string(from: Date())
+    private func writePi(at date: Date = Date()) {
+        let stamp = ISO8601DateFormatter().string(from: date)
         try! ("{\"type\":\"session\",\"cwd\":\"/w/shop\"}\n{\"type\":\"message\",\"timestamp\":\"\(stamp)\",\"message\":{\"role\":\"assistant\",\"model\":\"claude-opus-5-6\",\"usage\":{\"totalTokens\":67,\"cost\":{\"total\":0.5}},\"content\":[{\"type\":\"toolCall\",\"name\":\"bash\",\"arguments\":{}}]}}\n")
             .write(toFile: pi + "/p.jsonl", atomically: true, encoding: .utf8)
     }
@@ -47,6 +47,70 @@ final class DashboardAgentsTests: XCTestCase {
         let s = DashboardStore(cachePath: base + "/cache.json", sessionRoot: pi, claudeRoot: claude)
         s.setAgents(agents)
         return s
+    }
+
+    private func time(_ hour: Int, daysAgo: Int = 0) -> Date {
+        let day = Calendar.current.date(byAdding: .day, value: -daysAgo, to: Date())!
+        return Calendar.current.date(bySettingHour: hour, minute: 30, second: 0, of: day)!
+    }
+    // "13:00 433 433": the hours with tokens, all of them and Claude's.
+    private func hours(_ s: DashboardStore) -> [String]? {
+        s.lastPassSnapshot.hours?.filter { $0.tokens > 0 }.map { "\($0.day) \($0.tokens) \($0.claude)" }
+    }
+
+    func testTodayIsShownByTheHour() {
+        write(line("m0", at: time(13, daysAgo: 1)) + line("m1", at: time(9)) + line("m2", at: time(13)))
+        writePi(at: time(13))
+        let s = store()
+        s.setRange(.day)
+        for _ in 1...2 { // a second pass adds nothing
+            s.runPassNow()
+            XCTAssertEqual(hours(s), ["09:00 433 433", "13:00 500 433"])
+        }
+        XCTAssertEqual(s.lastPassSnapshot.hours?.count, 24)
+        XCTAssertEqual(s.lastPassSnapshot.hours?.first?.day, "00:00")
+        XCTAssertEqual(s.lastPassSnapshot.hours?.last?.day, "23:00")
+        append(line("m3", at: time(13)))
+        s.runPassNow()
+        XCTAssertEqual(hours(s), ["09:00 433 433", "13:00 933 866"])
+        s.setShown(.pi)
+        s.runPassNow()
+        XCTAssertEqual(hours(s), ["13:00 67 0"])
+        s.setRange(.week)
+        s.runPassNow()
+        XCTAssertNil(hours(s), "several days are shown by the day")
+    }
+
+    // Older versions kept no hours. Today's files are read again, once, and
+    // nothing else is: a file that is gone keeps its numbers.
+    func testACacheWithoutHoursGetsTodays() throws {
+        write(line("m1", at: time(9)))
+        write(line("m2", at: time(9, daysAgo: 2)), "old.jsonl")
+        write(line("m3", at: time(9)), "gone.jsonl")
+        let old = store()
+        old.runPassNow()
+        try FileManager.default.removeItem(atPath: claude + "/shop/gone.jsonl")
+        old.runPassNow()
+        old.saveNow()
+        let saved = try String(contentsOfFile: base + "/cache.json", encoding: .utf8)
+        let bare = saved.replacingOccurrences(of: #","byHour":\{[^}]*\}|"byHour":\{[^}]*\},?"#, with: "", options: .regularExpression)
+        XCTAssertNotEqual(saved, bare)
+        XCTAssertFalse(bare.contains("byHour"))
+        try bare.write(toFile: base + "/cache.json", atomically: true, encoding: .utf8)
+
+        let size = Int64(line("m1", at: time(9)).utf8.count)
+        for bytes in [size, 0] { // the second launch has them
+            let s = store()
+            s.setRange(.day)
+            s.runPassNow()
+            XCTAssertEqual(s.bytesReadLastPass, bytes)
+            XCTAssertEqual(s.lastPassSnapshot.tokens.total, 866)
+            XCTAssertEqual(hours(s), ["09:00 433 433"], "the file that is gone has no hours")
+            s.setRange(.all)
+            s.runPassNow()
+            XCTAssertEqual(s.lastPassSnapshot.tokens.total, 1299)
+            s.saveNow()
+        }
     }
 
     func testAReplyOnSeveralLinesCountsOnceAlsoAcrossPasses() {

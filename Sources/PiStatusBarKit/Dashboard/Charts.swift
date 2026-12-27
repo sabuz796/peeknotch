@@ -1,20 +1,22 @@
 import Cocoa
 
-// Tokens per day as columns, oldest on the left, each split between the agents.
+// Tokens per day, or per hour of today, as columns, oldest on the left, each split between the agents.
 final class ColumnChartView: NSView, NSViewToolTipOwner {
     // shortcut: a long "All" range shows only its last 60 days, so columns stay
     // readable; bucket into weeks if people want the full history in the chart.
     static let maxDays = 60
     let days: [DayUsage]
     private let showsBoth: Bool
+    private let unit: String
 
-    init(days: [DayUsage], showsBoth: Bool = false) {
+    init(days: [DayUsage], showsBoth: Bool = false, unit: String = "day") {
         self.showsBoth = showsBoth
+        self.unit = unit
         self.days = Array(days.suffix(ColumnChartView.maxDays))
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
-        setAccessibilityLabel("Tokens per day")
+        setAccessibilityLabel("Tokens per " + unit)
         setAccessibilityValue(summary)
     }
     required init?(coder: NSCoder) { fatalError("not supported") }
@@ -24,7 +26,7 @@ final class ColumnChartView: NSView, NSViewToolTipOwner {
     private var summary: String {
         guard let peak = days.max(by: { $0.tokens < $1.tokens }), peak.tokens > 0 else { return "No usage yet" }
         let active = days.filter { $0.tokens > 0 }.count
-        return "\(active) active days, peak \(Format.tokens(peak.tokens)) on \(Format.shortDay(peak.day))"
+        return "\(active) active \(unit)s, peak \(Format.tokens(peak.tokens)) at \(Format.shortDay(peak.day))"
     }
 
     private var gap: CGFloat { days.count > 31 ? 2 : 3 }

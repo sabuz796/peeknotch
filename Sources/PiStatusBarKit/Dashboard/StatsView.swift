@@ -132,10 +132,10 @@ final class StatsView: NSView {
         split.show(claude: snapshot.claudeTokens, total: snapshot.tokens.total)
 
         chartHolder.subviews.forEach { $0.removeFromSuperview() }
-        // One day is not a trend; the chart starts at two.
-        let showChart = snapshot.days.count > 1
+        let columns = snapshot.hours ?? snapshot.days
+        let showChart = columns.count > 1
         if showChart {
-            let chart = ColumnChartView(days: snapshot.days, showsBoth: snapshot.showsBoth)
+            let chart = ColumnChartView(days: columns, showsBoth: snapshot.showsBoth, unit: snapshot.hours == nil ? "day" : "hour")
             chart.frame = chartHolder.bounds
             chart.autoresizingMask = [.width, .height]
             chartHolder.addSubview(chart)
