@@ -12,7 +12,7 @@ final class Updater: NSObject {
     private var updater: SPUUpdater?
     private var answer: ((SPUUserUpdateChoice) -> Void)?
     private var cancel: (() -> Void)?
-    private var installsWhenFound = false // the user already said yes to it
+    private(set) var installsWhenFound = false // the user already said yes to it
     private var size: UInt64 = 0, received: UInt64 = 0
     private static let comingKey = "updatingTo"
     private let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
@@ -44,7 +44,16 @@ final class Updater: NSObject {
     }
 
     // While an update waits for an answer, Sparkle brings that one up instead.
-    func check() { MainActor.assumeIsolated { updater?.checkForUpdates() } }
+    // While its own daily check runs, it ignores this: ask again once that is done.
+    @objc func check() {
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(check), object: nil)
+        let isShown = answer != nil || cancel != nil || (!installsWhenFound && state.stage != .checking && state.isBusy)
+        MainActor.assumeIsolated {
+            guard let updater, updater.sessionInProgress, !isShown else { return updater?.checkForUpdates() ?? () }
+            if !installsWhenFound { state = UpdateState(stage: .checking, isCardOpen: true) }
+            perform(#selector(check), with: nil, afterDelay: 0.3)
+        }
+    }
 
     func click(_ button: Guide.Button) {
         switch button {
@@ -52,6 +61,8 @@ final class Updater: NSObject {
         case .install, .relaunch: relaunch()
         case .later: state.isCardOpen = false
         case .cancel:
+            NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(check), object: nil)
+            installsWhenFound = false // a later check must not download it
             state = state.stage == .checking ? UpdateState() : with(.found, open: false)
             cancel?()
             cancel = nil

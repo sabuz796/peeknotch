@@ -15,7 +15,7 @@ BUILD="${PISTATUS_BUILD:-$(git rev-list --count HEAD 2>/dev/null || echo 0)}"
 # The public half of the key that signs updates. The private half stays in the
 # maintainer's Keychain and in the repository's secrets, never in a file here.
 # Without it the app cannot check an update, and does not look for one.
-UPDATE_KEY=""
+UPDATE_KEY="CrCSu7uzg5jJxnqCMzoVe6CKYYV2kszridR0Ew4A2Qo="
 UPDATE_PLIST=""
 if [[ -n "$UPDATE_KEY" ]]; then
   UPDATE_PLIST="

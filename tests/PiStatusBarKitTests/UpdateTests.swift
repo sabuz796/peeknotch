@@ -80,6 +80,10 @@ final class UpdateTests: XCTestCase {
         updater.showUpdaterError(URLError(.notConnectedToInternet)) {}
         updater.dismissUpdateInstallation()
         XCTAssertEqual(updater.state.card?.title, "The update stopped")
+        updater.click(.retry)
+        XCTAssertTrue(updater.installsWhenFound)
+        updater.click(.cancel)
+        XCTAssertFalse(updater.installsWhenFound, "a later daily check must not download it")
     }
 
     func testTheArrowAndTheLineInTheNotchBar() {
