@@ -1,17 +1,17 @@
-# Pi Status Bar
+# PeekNotch
 
-A small app for the macOS menu bar (the strip along the top of your screen) that shows what the
-Pi coding agent is doing right now.
+A small app for the top of your Mac's screen, in the notch or the menu bar, that shows what your
+coding agents are doing right now: Pi and Claude Code, side by side.
 
-You start a long task in Pi, switch to your editor, and get on with your day. The menu bar keeps a
-tiny bot on screen so you can see at a glance whether Pi is working, waiting for your approval, or
-finished. No window to open. No dock icon. Nothing to keep in the foreground.
+You start a long task, switch to your editor, and get on with your day. A tiny bot stays on screen
+so you can see at a glance whether an agent is working, waiting for your approval, or finished.
+No window to open. No dock icon. Nothing to keep in the foreground.
 
 ```
  ●        ← the menu bar bot: busy while working, hops when it needs you
 ```
 
-![Pi Status Bar: the bot working in the menu bar, hopping when Pi needs you, and the panel with its Now and Dashboard views](images/demo.gif)
+![PeekNotch: the bot working in the menu bar, hopping when Pi needs you, and the panel with its Now and Dashboard views](images/demo.gif)
 
 [Watch it with sound (MP4, 20 s)](images/demo.mp4)
 
@@ -19,7 +19,7 @@ finished. No window to open. No dock icon. Nothing to keep in the foreground.
 
 | Where | What it shows |
 |---|---|
-| The bot, in the notch bar or the menu bar (your choice) | A small bot (a ball with two eyes) that is busy while Pi thinks or runs a tool, hops while Pi waits for your approval, and cheers when a turn ends. In the menu bar it also shows the current step and a timer (`Editing  1m 1s`) |
+| The bot, in the notch bar or the menu bar (your choice) | A small bot (a ball with two eyes) that is busy while an agent thinks or runs a tool, hops while one waits for your approval, and cheers when a turn ends. In the menu bar it also shows the current step and a timer (`Editing  1m 1s`) |
 | The panel, **Now** (click the bot in the menu bar, or **Dashboard** in the open notch bar) | Your live sessions, each with a small orb whose motion shows what it is doing, the ones waiting for you first, and today's tokens and cost |
 | The panel, **Dashboard** | Tokens for a time range, cost, sessions, active days, tokens per day, and a ranking of models, projects, languages or tools |
 | The notch bar (top centre, with or without a real notch) | The bot and how many sessions are working. Hover to see your sessions, and what Pi said last in each; it opens by itself with **Allow** and **Deny** when Pi wants to run a risky command |
@@ -27,20 +27,25 @@ finished. No window to open. No dock icon. Nothing to keep in the foreground.
 | The Touch Bar (MacBook Pro with a Touch Bar) | The same bot in the Control Strip. Tap it to open a bar with the current session's status; tap that to jump to the session |
 | The **⋯** menu in the panel | The timer, text, Touch Bar and sound settings, Report a Bug, About and Quit |
 
+**PeekNotch was called Pi Status Bar** up to version 0.1.1. Your settings and history carry over. Quit the
+old app before you update. Homebrew then replaces it; if you installed it from the DMG or built it yourself,
+delete `Pi Status Bar.app` too.
+
 ## Install
 
-You need macOS 13 or newer and the Pi coding agent installed.
+You need macOS 13 or newer, and Pi, Claude Code or both. Pi starts the app by itself. If you only use
+Claude Code, open the app once and turn on **Open at Login** in its ⋯ menu.
 
 **🍺 Recommended: Homebrew**
 
 ```bash
-brew install --cask sabuz796/tap/pi-status-bar
+brew install --cask sabuz796/tap/peeknotch
 ```
 
 Upgrading later is the same command; run it again and Homebrew updates the app in place:
 
 ```bash
-brew upgrade --cask sabuz796/tap/pi-status-bar
+brew upgrade --cask sabuz796/tap/peeknotch
 ```
 
 Homebrew installs and updates the app for you. Use this way when you can.
@@ -49,16 +54,16 @@ Homebrew installs and updates the app for you. Use this way when you can.
 
 [![Download for Mac](https://img.shields.io/badge/Download_for-Mac-3A3A3C?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/sabuz796/pi-status-menubar/releases/latest) [![Release](https://img.shields.io/github/v/release/sabuz796/pi-status-menubar?style=for-the-badge&color=FF9500)](https://github.com/sabuz796/pi-status-menubar/releases/latest)
 
-Every release ships a `.dmg`, named `PiStatusBar-<version>.dmg`. The buttons above take you to the
+Every release ships a `.dmg`, named `PeekNotch-<version>.dmg`. The buttons above take you to the
 [latest release](https://github.com/sabuz796/pi-status-menubar/releases/latest) page.
 
 1. Open the `.dmg` file. macOS mounts it as a drive.
-2. Drag **Pi Status Bar** into your **Applications** folder.
+2. Drag **PeekNotch** into your **Applications** folder.
 3. Eject the drive.
 
 The app is signed ad-hoc, not notarized, so macOS may block the first launch either way.
 Right-click the app and choose **Open**, or run
-`xattr -dr com.apple.quarantine "/Applications/Pi Status Bar.app"` once.
+`xattr -dr com.apple.quarantine "/Applications/PeekNotch.app"` once.
 
 **🔧 Or build it yourself**
 
@@ -69,18 +74,18 @@ cd pi-status-menubar
 ./build.sh
 ```
 
-That produces `build/Pi Status Bar.app`. Add `--dmg` if you would rather have a disk image.
+That produces `build/PeekNotch.app`. Add `--dmg` if you would rather have a disk image.
 
 **2. Put it in your Applications folder**
 
 ```bash
-cp -R "build/Pi Status Bar.app" /Applications/
+cp -R "build/PeekNotch.app" /Applications/
 ```
 
 **3. Start it once**
 
 ```bash
-open "/Applications/Pi Status Bar.app"
+open "/Applications/PeekNotch.app"
 ```
 
 The first launch copies the Pi extension into `~/.pi/agent/extensions/pi-statusbar.ts`. From then on
@@ -94,13 +99,13 @@ home folder.
 Installed with Homebrew? One command removes the app, the Pi extension and the saved state:
 
 ```bash
-brew uninstall --cask --zap sabuz796/tap/pi-status-bar
+brew uninstall --cask --zap sabuz796/tap/peeknotch
 ```
 
 If you installed from the DMG or built it yourself, delete these three. Do the app first: it reinstalls the Pi extension on every launch, so the extension only stays gone once the app is gone.
 
 ```bash
-rm -rf "/Applications/Pi Status Bar.app"          # the app
+rm -rf "/Applications/PeekNotch.app"              # the app
 rm ~/.pi/agent/extensions/pi-statusbar.ts          # the Pi extension
 rm -rf ~/.pi/statusbar                             # saved state
 ```
@@ -147,8 +152,8 @@ The **⋯** button opens a menu with the settings and app actions. A click on th
   open bar shows next to the bot, separately from the menu bar.
 - **Sound When Waiting** and **Sound When Done**: two optional notification sounds. Turning one on
   plays it once, so you hear what you chose.
-- **Report a Bug…** and **About Pi Status Bar**.
-- **Quit Pi Status Bar**: closes the app. The extension will not bring it back until a new Pi session
+- **Report a Bug…** and **About PeekNotch**.
+- **Quit PeekNotch**: closes the app. The extension will not bring it back until a new Pi session
   starts.
 
 The panel never takes the keyboard, so the app you are typing in keeps the focus. Click anywhere
@@ -230,7 +235,7 @@ Claude's limits it runs the `claude` command, which asks Anthropic.
   ~/.pi/statusbar/state.d/<sessionId>.json
         │  read every 0.4 seconds
         ▼
-  Pi Status Bar.app  →  the menu bar item, the panel (Now and Dashboard)
+  PeekNotch.app  →  the menu bar item, the panel (Now and Dashboard)
 ```
 
 1. **The Pi extension** (`extensions/pi-statusbar.ts`) listens for Pi's events (a session starting, a
@@ -264,7 +269,7 @@ the moment Pi starts a run or asks you something. It will not start a second cop
 | The app will not quit | An open panel keeps the app alive. Close it and it exits a few seconds later. |
 | The Dashboard shows zero | The Dashboard reads Pi's session history from `~/.pi/agent/sessions` and Claude Code's from `~/.claude/projects`, for the agents that are on under **Show Sessions From**. It needs at least one finished session to show anything. |
 
-The app keeps a log of its own decisions in the macOS system log, if you ever need to look:
+The app keeps a log of its own decisions in the macOS system log, if you ever need to look (the program inside is still called `PiStatusBar`):
 
 ```bash
 log show --last 5m --predicate 'process == "PiStatusBar"' | tail -20
@@ -280,9 +285,9 @@ TypeScript parts.
 ```bash
 PISTATUS_VERSION=0.0.1 ./build.sh
 pkill -f PiStatusBar
-rm -rf "/Applications/Pi Status Bar.app"
-cp -R "build/Pi Status Bar.app" /Applications/
-open "/Applications/Pi Status Bar.app"
+rm -rf "/Applications/PeekNotch.app"
+cp -R "build/PeekNotch.app" /Applications/
+open "/Applications/PeekNotch.app"
 ```
 
 **Run the checks**

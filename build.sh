@@ -1,9 +1,9 @@
 #!/bin/bash
-# Builds PiStatusBar.app (and optionally a .dmg with: ./build.sh --dmg).
+# Builds PeekNotch.app (and optionally a .dmg with: ./build.sh --dmg).
 set -euo pipefail
 cd "$(dirname "$0")"
 
-APP="build/Pi Status Bar.app"
+APP="build/PeekNotch.app"
 BIN="$APP/Contents/MacOS/PiStatusBar"
 # Version comes from the latest git tag (GitHub releases), override with PISTATUS_VERSION=1.2.3.
 # The || true matters: set -euo pipefail would otherwise abort on a tagless checkout.
@@ -45,8 +45,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>PiStatusBar</string>
-  <key>CFBundleDisplayName</key><string>Pi Status Bar</string>
+  <key>CFBundleName</key><string>PeekNotch</string>
+  <key>CFBundleDisplayName</key><string>PeekNotch</string>
   <key>CFBundleIdentifier</key><string>io.github.sabuz796.pistatusbar</string>
   <key>CFBundleExecutable</key><string>PiStatusBar</string>
   <key>CFBundleVersion</key><string>$BUILD</string>
@@ -90,13 +90,13 @@ echo "Built $APP"
 
 if [[ "${1:-}" == "--dmg" ]]; then
   echo "Packaging DMG…"
-  DMG="build/PiStatusBar.dmg"
+  DMG="build/PeekNotch.dmg"
   STAGE="build/dmg-stage"
   rm -rf "$STAGE" "$DMG"
   mkdir -p "$STAGE"
   cp -R "$APP" "$STAGE/"
   ln -s /Applications "$STAGE/Applications"
-  hdiutil create -volname "Pi Status Bar" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
+  hdiutil create -volname "PeekNotch" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
   rm -rf "$STAGE"
   echo "Built $DMG"
 fi

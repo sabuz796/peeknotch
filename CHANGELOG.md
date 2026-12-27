@@ -4,6 +4,7 @@ Versions are tags on this repository. Only released versions are listed here, ne
 
 ## [Unreleased]
 
+- Pi Status Bar is now called **PeekNotch**, because it follows Claude Code as well as Pi. Your settings and history carry over. Quit the old app before you update. Homebrew then replaces it; otherwise delete `Pi Status Bar.app` too.
 - Claude Code sessions, from the CLI and the Claude app, now show up next to Pi's, each with its logo, with your plan's 5-hour and weekly limits below them. When a limit resets, the notch bar says so and confetti falls. The app has no login of its own. Turn each part on or off in the ⋯ menu, where **Open at Login** is new too.
 - The Dashboard counts Claude Code too. Switch between **All**, **Claude** and **Pi**; All adds them up and shows each one's part. Only numbers and names are taken from Claude's session files, never what was said, and your totals stay when Claude clears old files away.
 - The Dashboard's Tools list puts the most used tool first; it was sorted by name.

@@ -1,6 +1,8 @@
 import Cocoa
 
-// PiStatusBar — tiny macOS menu bar companion for the Pi coding agent.
+// PeekNotch — tiny macOS companion for coding agents, Pi and Claude Code.
+// It was called Pi Status Bar. The code, the bundle id and ~/.pi/statusbar keep
+// the old name, so an update finds its settings and open Pi sessions find the app.
 // A Pi extension (extensions/pi-statusbar.ts) mirrors each live session into
 // ~/.pi/statusbar/state.d/<sessionId>.json. This app polls that folder and
 // renders one bot: busy while any session works, hopping while one waits on

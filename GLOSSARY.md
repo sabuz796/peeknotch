@@ -1,4 +1,4 @@
-# Pi Status Bar
+# PeekNotch
 
 The language of the menu bar app and its Pi extension: how one live coding-agent session is reported, ranked, and announced.
 

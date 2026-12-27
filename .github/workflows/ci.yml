@@ -33,4 +33,4 @@ jobs:
       # A build step that touches the bundle after signing breaks the
       # signature, and macOS may then refuse to open the app. Catch it here.
       - name: Verify the app bundle still matches its signature
-        run: codesign --verify --deep --strict "build/Pi Status Bar.app"
+        run: codesign --verify --deep --strict "build/PeekNotch.app"

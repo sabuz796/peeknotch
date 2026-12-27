@@ -188,6 +188,11 @@ final class MenuPanelTests: XCTestCase {
 
     // MARK: settings
 
+    func testTheMenuNamesTheApp() {
+        let vc = MenuPanelViewController(store: DashboardStore(cachePath: base + "/cache.json", sessionRoot: base + "/sessions"))
+        XCTAssertEqual(vc.settingsMenu().items.suffix(4).map(\.title), ["Report a Bug…", "About PeekNotch", "", "Quit PeekNotch"])
+    }
+
     func testPickingTheCheckedChoiceAgainChangesNothing() throws {
         let panel = MenuPanelViewController(store: DashboardStore(cachePath: base + "/cache.json", sessionRoot: base + "/sessions"))
         var settings = MenuPanelViewController.Settings.off, log: [String] = []

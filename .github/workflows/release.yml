@@ -30,14 +30,14 @@ jobs:
         run: |
           export PISTATUS_VERSION="${GITHUB_REF_NAME#v}"
           ./build.sh --dmg
-          mv build/PiStatusBar.dmg "build/PiStatusBar-${PISTATUS_VERSION}.dmg"
+          mv build/PeekNotch.dmg "build/PeekNotch-${PISTATUS_VERSION}.dmg"
           cd build
-          shasum -a 256 "PiStatusBar-${PISTATUS_VERSION}.dmg" > "PiStatusBar-${PISTATUS_VERSION}.dmg.sha256"
+          shasum -a 256 "PeekNotch-${PISTATUS_VERSION}.dmg" > "PeekNotch-${PISTATUS_VERSION}.dmg.sha256"
 
       # A bundle whose signature no longer verifies may not open, so a tag
       # build must prove it still verifies before anything ships.
       - name: Verify the app bundle still matches its signature
-        run: codesign --verify --deep --strict "build/Pi Status Bar.app"
+        run: codesign --verify --deep --strict "build/PeekNotch.app"
 
       # A draft holds the assets without exposing the version, so the cask
       # below can point at files that already exist.
@@ -52,16 +52,17 @@ jobs:
           # step never gets a chance to finish.
           if gh release view "v$V" >/dev/null 2>&1; then
             gh release upload "v$V" --clobber \
-              "build/PiStatusBar-$V.dmg" "build/PiStatusBar-$V.dmg.sha256"
+              "build/PeekNotch-$V.dmg" "build/PeekNotch-$V.dmg.sha256"
           else
             gh release create "v$V" --draft --generate-notes --title "$V" \
-              "build/PiStatusBar-$V.dmg" "build/PiStatusBar-$V.dmg.sha256"
+              "build/PeekNotch-$V.dmg" "build/PeekNotch-$V.dmg.sha256"
           fi
 
       # The tap repo gets the rendered cask. TAP_TOKEN is a PAT with contents
       # access to sabuz796/homebrew-tap: the job's own token cannot leave this
       # repository. The tap also holds other projects' casks, so only this
-      # cask's file is written.
+      # cask's file is written. cask_renames.json and the removed old file bring
+      # people who installed it as pi-status-bar along to the new name.
       - name: Update Homebrew tap
         env:
           TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
@@ -72,19 +73,23 @@ jobs:
             exit 1
           fi
           V="${GITHUB_REF_NAME#v}"
-          SHA="$(awk '{print $1}' "build/PiStatusBar-$V.dmg.sha256")"
+          SHA="$(awk '{print $1}' "build/PeekNotch-$V.dmg.sha256")"
           git clone --depth 1 "https://x-access-token:${TAP_TOKEN}@github.com/sabuz796/homebrew-tap.git" tap
           mkdir -p tap/Casks
           sed -e "s/@VERSION@/$V/g" -e "s/@SHA256@/$SHA/g" \
-            homebrew/Casks/pi-status-bar.rb > tap/Casks/pi-status-bar.rb
+            homebrew/Casks/peeknotch.rb > tap/Casks/peeknotch.rb
           cd tap
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Casks/pi-status-bar.rb
+          git rm -q --ignore-unmatch Casks/pi-status-bar.rb
+          [ -f cask_renames.json ] || echo '{}' > cask_renames.json
+          jq '. + {"pi-status-bar": "peeknotch"}' cask_renames.json > renames.tmp
+          mv renames.tmp cask_renames.json
+          git add Casks/peeknotch.rb cask_renames.json
           if git diff --cached --quiet; then
             echo "cask unchanged, nothing to push"
           else
-            git commit -m "pi-status-bar $V"
+            git commit -m "peeknotch $V"
             # Explicit refspec so the push works against an empty tap too, where
             # the clone has no upstream configured and push.default=simple
             # refuses a bare `git push`.

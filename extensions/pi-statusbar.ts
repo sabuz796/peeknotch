@@ -1,5 +1,5 @@
 /**
- * Pi Status Bar - menu bar companion extension.
+ * PeekNotch - menu bar companion extension.
  *
  * Listens to Pi lifecycle events and mirrors the current session state into
  * one tiny JSON file per session:
@@ -261,7 +261,7 @@ let appCacheVal = false;
 // The PID file is the source of truth: the Swift app writes its PID on
 // startup and removes it on exit. A pgrep by bundle id cannot work here,
 // because the running process command line is the app binary path
-// (/Applications/Pi Status Bar.app/Contents/MacOS/PiStatusBar), not the
+// (/Applications/PeekNotch.app/Contents/MacOS/PiStatusBar), not the
 // bundle id. The pid must still be the app's: the file survives a crash,
 // and macOS could hand the number to an unrelated process, which would
 // block the relaunch for as long as that process lives.

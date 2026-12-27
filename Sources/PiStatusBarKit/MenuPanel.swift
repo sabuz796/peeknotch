@@ -524,9 +524,9 @@ final class MenuPanelViewController: NSViewController {
         item("Open at Login", #selector(toggleItem(_:)), on: s.openAtLogin, tag: "openAtLogin")
         menu.addItem(.separator())
         item("Report a Bug…", #selector(reportItem(_:)))
-        item("About Pi Status Bar", #selector(aboutItem(_:)))
+        item("About PeekNotch", #selector(aboutItem(_:)))
         menu.addItem(.separator())
-        item("Quit Pi Status Bar", #selector(quitItem(_:)), key: "q")
+        item("Quit PeekNotch", #selector(quitItem(_:)), key: "q")
         return menu
     }
 

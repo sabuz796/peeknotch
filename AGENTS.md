@@ -1,4 +1,4 @@
-# Pi Status Bar
+# PeekNotch
 
 macOS menu bar app plus the Pi extension that writes its session state files.
 
