@@ -12,6 +12,13 @@ enum LanguageMarks {
         let asset: String
         let image: NSImage
         let color: NSColor
+
+        // A copy, because every view shares the one image.
+        func sized(_ side: CGFloat) -> NSImage? {
+            let copy = image.copy() as? NSImage
+            copy?.size = NSSize(width: side, height: side)
+            return copy
+        }
     }
 
     // One table per language: its bundled vector mark if there is one, and

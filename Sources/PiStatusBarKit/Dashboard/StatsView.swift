@@ -41,9 +41,7 @@ final class StatsView: NSView {
         // Grey, so a logo stays readable on the picked one.
         agentControl.fill = NSColor(white: 0.45, alpha: 1)
         for (i, mark) in [LanguageMarks.mark(forModel: "claude"), LanguageMarks.pi].enumerated() {
-            guard let image = mark?.image.copy() as? NSImage else { continue }
-            image.size = NSSize(width: 12, height: 12)
-            agentControl.buttons[i + 1].image = image
+            if let image = mark?.sized(12) { agentControl.buttons[i + 1].image = image }
         }
         split.picked = { [weak self] agent in self?.pick(agent) }
 

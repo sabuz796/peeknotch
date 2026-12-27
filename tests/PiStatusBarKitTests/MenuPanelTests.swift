@@ -291,6 +291,10 @@ final class MenuPanelTests: XCTestCase {
         func sub(_ title: String) -> [String] { lines(menu.item(withTitle: title)?.submenu) }
         XCTAssertEqual(sub("Bot"), ["✓ In the Notch", "In the Menu Bar", "-", "✓ Hide After 5 Minutes"], "no text settings for the notch")
         XCTAssertEqual(sub("Sessions"), ["Pi", "✓ (Claude CLI)", "Claude App"], "the last one stays on")
+        let logos = menu.item(withTitle: "Sessions")?.submenu?.items.map(\.image) ?? []
+        XCTAssertEqual(logos.map { $0?.size }, Array(repeating: NSSize(width: 14, height: 14), count: 3), "each agent has its logo")
+        XCTAssertEqual(LanguageMarks.pi?.image.size, NSSize(width: 24, height: 24), "the shared one keeps its size")
+        XCTAssertNotEqual(logos.first??.tiffRepresentation, logos.last??.tiffRepresentation, "Pi's is not Claude's")
         XCTAssertEqual(sub("Claude Limits"), ["Show Limits", "✓ (Confetti at Reset)"])
         XCTAssertEqual(sub("Touch Bar"), ["Show in Touch Bar", "✓ (Show Activity Text)", "(Show Timer)"])
         XCTAssertEqual(sub("Sounds"), ["✓ When Waiting", "When Done"])

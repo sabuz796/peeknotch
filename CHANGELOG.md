@@ -11,7 +11,7 @@ Versions are tags on this repository. Only released versions are listed here, ne
 - The panel has its full colours as soon as it opens. On macOS 27 it was pale, with blank white buttons, until you clicked in it. Its background is now solid instead of see-through on macOS 26 and later.
 - Opening PeekNotch without Pi or Claude Code now shows a welcome card that says where to get them; before, the app quit without a word. With one of them installed and no session running, a short **Ready** card says what to start.
 - An open session shows up right away, before your first prompt in it. Pi or Claude Code open but not yet used was left out of the list.
-- **Sessions** in the ⋯ menu shows what is installed. What is not is grey, and the last one that is on stays on: with only Claude Code, you could turn off everything and the app quit.
+- **Sessions** in the ⋯ menu shows what is installed, each with its logo. What is not is grey, and the last one that is on stays on: with only Claude Code, you could turn off everything and the app quit.
 - The whole app is now black like the notch, in light mode too. The bot in the menu bar still follows the menu bar.
 - The Dashboard's **Today** has a graph too: your tokens hour by hour. It was left out before, because one day made one column.
 - The Dashboard's **Languages** list says why it is empty when an agent changed files only with terminal commands. Those lines are not counted.

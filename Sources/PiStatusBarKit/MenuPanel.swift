@@ -578,11 +578,14 @@ final class MenuPanelViewController: NSViewController {
             m.items = items
             return m
         }
-        func icon(_ symbol: String, _ i: NSMenuItem) -> NSMenuItem {
-            i.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        func icon(_ image: NSImage?, _ i: NSMenuItem) -> NSMenuItem {
+            i.image = image
             // macOS 27 hides menu icons unless asked (1 is .visible). By name, so an older Xcode builds it too.
             if i.responds(to: Selector(("setPreferredImageVisibility:"))) { i.setValue(1, forKey: "preferredImageVisibility") }
             return i
+        }
+        func icon(_ symbol: String, _ i: NSMenuItem) -> NSMenuItem {
+            icon(NSImage(systemSymbolName: symbol, accessibilityDescription: nil), i)
         }
         func sub(_ title: String, _ symbol: String, _ items: [NSMenuItem]) -> NSMenuItem {
             let i = item(title, nil)
@@ -600,7 +603,8 @@ final class MenuPanelViewController: NSViewController {
 
         func source(_ source: SessionSource) -> NSMenuItem {
             let on = s.followed.contains(source), last = s.followed == [source], missing = !s.installed.contains(source)
-            let i = toggle(source.title, source.rawValue, on, enabled: !last && !missing)
+            let logo = source == .pi ? LanguageMarks.pi : LanguageMarks.mark(forModel: "claude")
+            let i = icon(logo?.sized(14), toggle(source.title, source.rawValue, on, enabled: !last && !missing))
             guard last || missing else { return i }
             let why = missing ? "Not Installed" : "Only One On"
             i.toolTip = missing ? "You can turn it on once it is installed." : "It stays on, or PeekNotch would have nothing to show."
