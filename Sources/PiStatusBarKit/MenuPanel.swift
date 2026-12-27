@@ -451,83 +451,72 @@ final class MenuPanelViewController: NSViewController {
         settingsMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: below), in: sender)
     }
 
+    // Short on purpose: each part keeps its settings one step away.
     func settingsMenu() -> NSMenu {
         let s = settings()
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        func item(_ title: String, _ action: Selector, key: String = "", on: Bool? = nil, tag: String = "",
-                  enabled: Bool = true) {
+        func item(_ title: String, _ action: Selector?, key: String = "", on: Bool = false, tag: String = "",
+                  enabled: Bool = true) -> NSMenuItem {
             let i = NSMenuItem(title: title, action: action, keyEquivalent: key)
             i.target = self
             i.representedObject = tag
             i.isEnabled = enabled
-            if let on { i.state = on ? .on : .off }
-            menu.addItem(i)
+            i.state = on ? .on : .off
+            return i
         }
-        // A heading in full-strength bold text. A view, not a plain item: AppKit
-        // greys out disabled items, and an enabled one would highlight on hover.
-        func header(_ title: String) {
-            let label = NSTextField(labelWithString: title)
-            label.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .bold)
-            label.textColor = .labelColor
-            label.setAccessibilityRole(.staticText)
-            let holder = NSView(frame: NSRect(x: 0, y: 0, width: 220, height: 24))
-            label.translatesAutoresizingMaskIntoConstraints = false
-            holder.addSubview(label)
-            NSLayoutConstraint.activate([
-                label.leadingAnchor.constraint(equalTo: holder.leadingAnchor, constant: 14),
-                label.centerYAnchor.constraint(equalTo: holder.centerYAnchor, constant: 1),
-            ])
-            let i = NSMenuItem()
-            i.view = holder
-            menu.addItem(i)
+        func toggle(_ title: String, _ tag: String, _ on: Bool, enabled: Bool = true) -> NSMenuItem {
+            item(title, #selector(toggleItem(_:)), on: on, tag: tag, enabled: enabled)
         }
+        func menu(_ items: [NSMenuItem]) -> NSMenu {
+            let m = NSMenu()
+            m.autoenablesItems = false
+            m.items = items
+            return m
+        }
+        func icon(_ symbol: String, _ i: NSMenuItem) -> NSMenuItem {
+            i.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            // macOS 27 hides menu icons unless asked (1 is .visible). By name, so an older Xcode builds it too.
+            if i.responds(to: Selector(("setPreferredImageVisibility:"))) { i.setValue(1, forKey: "preferredImageVisibility") }
+            return i
+        }
+        func sub(_ title: String, _ symbol: String, _ items: [NSMenuItem]) -> NSMenuItem {
+            let i = item(title, nil)
+            i.submenu = menu(items)
+            return icon(symbol, i)
+        }
+
+        var bot = [item("In the Notch", #selector(chooseItem(_:)), on: s.notch, tag: "notchBar"),
+                   item("In the Menu Bar", #selector(chooseItem(_:)), on: !s.notch, tag: "notchBar"), .separator()]
+        // The bot has text beside it only in the menu bar.
+        if !s.notch {
+            bot += [toggle("Show Activity Text", "showLabel", s.showText), toggle("Show Timer", "showTimer", s.showTimer), .separator()]
+        }
+        bot.append(toggle("Hide After 5 Minutes", "hideWhenIdle", s.hideWhenIdle))
+
+        var all = [sub("Bot", "face.smiling", bot)]
         if let c = s.claude {
-            header("Show Sessions From")
             // The last one stays: a bot that follows nothing would only leave.
-            let on = [c.pi, c.cli, c.app], one = on.filter { $0 }.count == 1
-            for (i, (title, key)) in [("Pi", "showPi"), ("Claude CLI", "showClaudeCLI"), ("Claude App", "showClaudeApp")].enumerated() {
-                item(title, #selector(toggleItem(_:)), on: on[i], tag: key, enabled: !(one && on[i]))
-            }
-            menu.addItem(.separator())
-            header("Claude Limits")
-            item("Show Limits", #selector(toggleItem(_:)), on: c.limits, tag: "claudeLimits", enabled: c.cli || c.app)
-            item("Confetti at Reset", #selector(toggleItem(_:)), on: c.confetti, tag: "confetti",
-                 enabled: c.limits && (c.cli || c.app))
-            menu.addItem(.separator())
+            let one = [c.pi, c.cli, c.app].filter { $0 }.count == 1, claude = c.cli || c.app
+            all += [sub("Sessions", "list.bullet", [toggle("Pi", "showPi", c.pi, enabled: !(one && c.pi)),
+                                                    toggle("Claude CLI", "showClaudeCLI", c.cli, enabled: !(one && c.cli)),
+                                                    toggle("Claude App", "showClaudeApp", c.app, enabled: !(one && c.app))]),
+                    sub("Claude Limits", "gauge", [toggle("Show Limits", "claudeLimits", c.limits, enabled: claude),
+                                                   toggle("Confetti at Reset", "confetti", c.confetti, enabled: c.limits && claude)])]
         }
-        header("Show Bot In")
-        item("Notch", #selector(chooseItem(_:)), on: s.notch, tag: "notchBar")
-        item("Menu Bar", #selector(chooseItem(_:)), on: !s.notch, tag: "notchBar")
-        menu.addItem(.separator())
-        // Its text settings only apply while the bot is there.
-        header("Menu Bar")
-        item("Show Activity Text", #selector(toggleItem(_:)), on: s.showText, tag: "showLabel", enabled: !s.notch)
-        item("Show Timer", #selector(toggleItem(_:)), on: s.showTimer, tag: "showTimer", enabled: !s.notch)
-        menu.addItem(.separator())
-        header("When Idle")
-        item("Keep Showing Bot", #selector(chooseItem(_:)), on: !s.hideWhenIdle, tag: "hideWhenIdle")
-        item("Hide After 5 Minutes", #selector(chooseItem(_:)), on: s.hideWhenIdle, tag: "hideWhenIdle")
         // The Touch Bar has its own text and timer settings; they only apply while it is on.
         if let tb = s.touchBar {
-            menu.addItem(.separator())
-            header("Touch Bar")
-            item("Show in Touch Bar", #selector(toggleItem(_:)), on: tb.on, tag: "touchBar")
-            item("Show Activity Text", #selector(toggleItem(_:)), on: tb.showText, tag: "touchBarText", enabled: tb.on)
-            item("Show Timer", #selector(toggleItem(_:)), on: tb.showTimer, tag: "touchBarTimer", enabled: tb.on)
+            all.append(sub("Touch Bar", "laptopcomputer", [toggle("Show in Touch Bar", "touchBar", tb.on),
+                                                           toggle("Show Activity Text", "touchBarText", tb.showText, enabled: tb.on),
+                                                           toggle("Show Timer", "touchBarTimer", tb.showTimer, enabled: tb.on)]))
         }
-        menu.addItem(.separator())
-        header("Sounds")
-        item("Sound When Waiting", #selector(toggleItem(_:)), on: s.permission, tag: "permissionSound")
-        item("Sound When Done", #selector(toggleItem(_:)), on: s.finish, tag: "doneSound")
-        menu.addItem(.separator())
-        item("Open at Login", #selector(toggleItem(_:)), on: s.openAtLogin, tag: "openAtLogin")
-        menu.addItem(.separator())
-        item("Report a Bug…", #selector(reportItem(_:)))
-        item("About PeekNotch", #selector(aboutItem(_:)))
-        menu.addItem(.separator())
-        item("Quit PeekNotch", #selector(quitItem(_:)), key: "q")
-        return menu
+        all += [sub("Sounds", "speaker.wave.2", [toggle("When Waiting", "permissionSound", s.permission),
+                                                 toggle("When Done", "doneSound", s.finish)]),
+                .separator(),
+                icon("power", toggle("Open at Login", "openAtLogin", s.openAtLogin)),
+                sub("Help", "questionmark.circle", [item("Report a Bug…", #selector(reportItem(_:))),
+                                                    item("About PeekNotch", #selector(aboutItem(_:)))]),
+                .separator(),
+                icon("rectangle.portrait.and.arrow.right", item("Quit PeekNotch", #selector(quitItem(_:)), key: "q"))]
+        return menu(all)
     }
 
     // Two choices behind one setting: the checked one is already so.

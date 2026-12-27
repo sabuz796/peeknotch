@@ -188,37 +188,64 @@ final class MenuPanelTests: XCTestCase {
 
     // MARK: settings
 
-    func testTheMenuNamesTheApp() {
-        let vc = MenuPanelViewController(store: DashboardStore(cachePath: base + "/cache.json", sessionRoot: base + "/sessions"))
-        XCTAssertEqual(vc.settingsMenu().items.suffix(4).map(\.title), ["Report a Bug…", "About PeekNotch", "", "Quit PeekNotch"])
+    private func settingsPanel() -> MenuPanelViewController {
+        MenuPanelViewController(store: DashboardStore(cachePath: base + "/cache.json", sessionRoot: base + "/sessions"))
+    }
+    // "-" for a line, "✓" for on, brackets for greyed out.
+    private func lines(_ menu: NSMenu?) -> [String] {
+        (menu?.items ?? []).map {
+            $0.isSeparatorItem ? "-" : ($0.state == .on ? "✓ " : "") + ($0.isEnabled ? $0.title : "(\($0.title))")
+        }
     }
 
-    func testPickingTheCheckedChoiceAgainChangesNothing() throws {
-        let panel = MenuPanelViewController(store: DashboardStore(cachePath: base + "/cache.json", sessionRoot: base + "/sessions"))
-        var settings = MenuPanelViewController.Settings.off, log: [String] = []
+    func testTheMenuIsShortAndKeepsEverySetting() throws {
+        let panel = settingsPanel()
+        var settings = MenuPanelViewController.Settings.off
         settings.notch = true
         settings.hideWhenIdle = true
+        settings.permission = true
+        settings.openAtLogin = true
+        panel.settings = { settings }
+        XCTAssertEqual(lines(panel.settingsMenu()), ["Bot", "Sounds", "-", "✓ Open at Login", "Help", "-", "Quit PeekNotch"], "only Pi")
+
+        settings.claude = .init(pi: false, cli: true, app: false, limits: false, confetti: true)
+        settings.touchBar = .init(on: false, showText: true, showTimer: false)
+        let menu = panel.settingsMenu()
+        XCTAssertEqual(lines(menu), ["Bot", "Sessions", "Claude Limits", "Touch Bar", "Sounds", "-", "✓ Open at Login", "Help", "-", "Quit PeekNotch"])
+        func sub(_ title: String) -> [String] { lines(menu.item(withTitle: title)?.submenu) }
+        XCTAssertEqual(sub("Bot"), ["✓ In the Notch", "In the Menu Bar", "-", "✓ Hide After 5 Minutes"], "no text settings for the notch")
+        XCTAssertEqual(sub("Sessions"), ["Pi", "✓ (Claude CLI)", "Claude App"], "the last one stays on")
+        XCTAssertEqual(sub("Claude Limits"), ["Show Limits", "✓ (Confetti at Reset)"])
+        XCTAssertEqual(sub("Touch Bar"), ["Show in Touch Bar", "✓ (Show Activity Text)", "(Show Timer)"])
+        XCTAssertEqual(sub("Sounds"), ["✓ When Waiting", "When Done"])
+        XCTAssertEqual(sub("Help"), ["Report a Bug…", "About PeekNotch"])
+        XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem && $0.image == nil }.map(\.title), [], "each symbol exists")
+
+        settings.notch = false
+        settings.showText = true
+        XCTAssertEqual(lines(panel.settingsMenu().item(withTitle: "Bot")?.submenu),
+                       ["In the Notch", "✓ In the Menu Bar", "-", "✓ Show Activity Text", "Show Timer", "-", "✓ Hide After 5 Minutes"])
+    }
+
+    func testEachLineDoesItsOwnThing() throws {
+        let panel = settingsPanel()
+        var settings = MenuPanelViewController.Settings.off, log: [String] = []
+        settings.claude = .init(pi: true, cli: true, app: true, limits: true, confetti: true)
+        settings.touchBar = .init(on: true, showText: true, showTimer: true)
         panel.settings = { settings }
         panel.toggled = { log.append($0) }
-        func states() -> [String] {
-            panel.settingsMenu().items.prefix(12).filter { $0.view == nil && !$0.isSeparatorItem }
-                .map { "\($0.title) \($0.state == .on) \($0.isEnabled)" }
+        panel.reportRequested = { log.append("report") }
+        panel.aboutRequested = { log.append("about") }
+        panel.quitRequested = { log.append("quit") }
+        func pickAll(_ menu: NSMenu) {
+            for (n, i) in menu.items.enumerated() where !i.isSeparatorItem {
+                if let sub = i.submenu { pickAll(sub) } else { menu.performActionForItem(at: n) }
+            }
         }
-        func pick(_ title: String) throws {
-            let menu = panel.settingsMenu()
-            menu.performActionForItem(at: try XCTUnwrap(menu.items.firstIndex { $0.title == title }))
-        }
-        XCTAssertEqual(states(), ["Notch true true", "Menu Bar false true", "Show Activity Text false false", "Show Timer false false",
-                                  "Keep Showing Bot false true", "Hide After 5 Minutes true true"])
-        try pick("Notch")
-        try pick("Hide After 5 Minutes")
-        XCTAssertEqual(log, [])
-        try pick("Menu Bar")
-        try pick("Keep Showing Bot")
-        XCTAssertEqual(log, ["notchBar", "hideWhenIdle"])
-        settings.notch = false
-        settings.hideWhenIdle = false
-        XCTAssertEqual(states(), ["Notch false true", "Menu Bar true true", "Show Activity Text false true", "Show Timer false true",
-                                  "Keep Showing Bot true true", "Hide After 5 Minutes false true"])
+        pickAll(panel.settingsMenu())
+        // The bot is in the menu bar, so picking that place again changes nothing.
+        XCTAssertEqual(log, ["notchBar", "showLabel", "showTimer", "hideWhenIdle", "showPi", "showClaudeCLI", "showClaudeApp",
+                             "claudeLimits", "confetti", "touchBar", "touchBarText", "touchBarTimer", "permissionSound", "doneSound",
+                             "openAtLogin", "report", "about", "quit"])
     }
 }
