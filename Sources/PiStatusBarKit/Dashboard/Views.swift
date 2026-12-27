@@ -273,7 +273,7 @@ final class SplitView: NSView {
 }
 
 final class RankedListView: NSView {
-    init(rows: [RankedRow]) {
+    init(rows: [RankedRow], empty reason: String) {
         super.init(frame: .zero)
         let maxValue = rows.map(\.magnitude).max() ?? 0
         let leader = maxValue > 0 ? rows.firstIndex { $0.magnitude == maxValue } : nil
@@ -291,7 +291,8 @@ final class RankedListView: NSView {
         ])
         // An empty list says so, instead of leaving a blank area.
         if rows.isEmpty {
-            let empty = NSTextField(labelWithString: "Nothing in this range yet")
+            let empty = NSTextField(wrappingLabelWithString: reason)
+            empty.isSelectable = false
             empty.font = Format.rowText
             empty.textColor = .secondaryLabelColor
             stack.addArrangedSubview(empty)

@@ -15,7 +15,7 @@ final class StatsView: NSView {
     private let chartHolder = NSView()
     private let axisStart = panelLabel("", font: Format.caption, color: .tertiaryLabelColor)
     private let axisEnd = panelLabel("", font: Format.caption, color: .tertiaryLabelColor)
-    private let listControl = PanelSegments(labels: ["Models", "Projects", "Languages", "Tools"], small: true)
+    let listControl = PanelSegments(labels: ["Models", "Projects", "Languages", "Tools"], small: true)
     private let listDocument = FlippedView()
     private var snapshot = DashboardSnapshot()
     private lazy var chartHeight = chartHolder.heightAnchor.constraint(equalToConstant: 64)
@@ -199,7 +199,11 @@ final class StatsView: NSView {
             }
         }
         listDocument.subviews.forEach { $0.removeFromSuperview() }
-        let list = RankedListView(rows: rows)
+        // Only edits made with a tool say which file and how many lines.
+        let unseen = listControl.selectedSegment == 2 && s.tokens.total > 0
+        let list = RankedListView(rows: rows, empty: unseen
+            ? "No lines counted. Only the Edit and Write tools count here, not files changed with terminal commands."
+            : "Nothing in this range yet")
         list.translatesAutoresizingMaskIntoConstraints = false
         listDocument.addSubview(list)
         NSLayoutConstraint.activate([

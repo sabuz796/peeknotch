@@ -14,6 +14,7 @@ Versions are tags on this repository. Only released versions are listed here, ne
 - **Sessions** in the ⋯ menu shows what is installed. What is not is grey, and the last one that is on stays on: with only Claude Code, you could turn off everything and the app quit.
 - The whole app is now black like the notch, in light mode too. The bot in the menu bar still follows the menu bar.
 - The Dashboard's **Today** has a graph too: your tokens hour by hour. It was left out before, because one day made one column.
+- The Dashboard's **Languages** list says why it is empty when an agent changed files only with terminal commands. Those lines are not counted.
 - The Dashboard's Tools list puts the most used tool first; it was sorted by name.
 - Each session row now has its own orb instead of a second copy of the bot, from [Thinking Orbs](https://www.thinkingorbs.com/) (MIT). Its motion tells thinking, running a tool, looking things up, waiting and idle apart.
 - A session without a name now shows how its first prompt starts, with its project next to the status, so two sessions in one folder can be told apart. A long file path in it is only the file's name. `/name` still wins.

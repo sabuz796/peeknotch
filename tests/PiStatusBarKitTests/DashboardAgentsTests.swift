@@ -217,6 +217,25 @@ final class DashboardAgentsTests: XCTestCase {
         XCTAssertEqual(moved.lastPassSnapshot.tokens.total, 433)
     }
 
+    func testAnEmptyLanguageListSaysWhy() {
+        func texts(_ v: NSView) -> [String] { ((v as? NSTextField).map { [$0.stringValue] } ?? []) + v.subviews.flatMap(texts) }
+        let nothing = "Nothing in this range yet"
+        let why = "No lines counted. Only the Edit and Write tools count here, not files changed with terminal commands."
+        let view = StatsView(store: store())
+        func shown(_ list: Int, _ s: DashboardSnapshot) -> [String] {
+            view.listControl.selectedSegment = list
+            view.apply(s)
+            return texts(view).filter { [nothing, why].contains($0) }
+        }
+        var worked = DashboardSnapshot()
+        worked.tokens.total = 5
+        XCTAssertEqual(shown(2, worked), [why])
+        XCTAssertEqual(shown(2, DashboardSnapshot()), [nothing], "no work at all")
+        XCTAssertEqual(shown(3, worked), [nothing])
+        worked.languages = [LanguageEntry(name: "Swift", lines: 3, claude: 3)]
+        XCTAssertEqual(shown(2, worked), [])
+    }
+
     func testAMovedTranscriptIsCountedOnce() throws {
         write(line("m1"))
         write(line("m2"), "gone.jsonl")
