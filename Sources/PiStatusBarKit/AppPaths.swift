@@ -19,7 +19,7 @@ let refreshPanePath = (stateRootDir as NSString).appendingPathComponent("refresh
 // One log file for the app and the extension: JSON lines, one record per event.
 let logFilePath = (stateRootDir as NSString).appendingPathComponent("log.jsonl")
 // Where the panel's bug button sends a report.
-let issuesURL = "https://github.com/sabuz796/pi-status-menubar/issues/new"
+let issuesURL = "https://github.com/sabuz796/peeknotch/issues/new"
 
 // The state files name projects and working directories, so another account on
 // the machine must not read them. createDirectory applies the mode only to a

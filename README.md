@@ -52,10 +52,10 @@ Homebrew installs and updates the app for you. Use this way when you can.
 
 **🍎 Or download the disk image (DMG)**
 
-[![Download for Mac](https://img.shields.io/badge/Download_for-Mac-3A3A3C?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/sabuz796/pi-status-menubar/releases/latest) [![Release](https://img.shields.io/github/v/release/sabuz796/pi-status-menubar?style=for-the-badge&color=FF9500)](https://github.com/sabuz796/pi-status-menubar/releases/latest)
+[![Download for Mac](https://img.shields.io/badge/Download_for-Mac-3A3A3C?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/sabuz796/peeknotch/releases/latest) [![Release](https://img.shields.io/github/v/release/sabuz796/peeknotch?style=for-the-badge&color=FF9500)](https://github.com/sabuz796/peeknotch/releases/latest)
 
 Every release ships a `.dmg`, named `PeekNotch-<version>.dmg`. The buttons above take you to the
-[latest release](https://github.com/sabuz796/pi-status-menubar/releases/latest) page.
+[latest release](https://github.com/sabuz796/peeknotch/releases/latest) page.
 
 1. Open the `.dmg` file. macOS mounts it as a drive.
 2. Drag **PeekNotch** into your **Applications** folder.
@@ -70,7 +70,7 @@ Right-click the app and choose **Open**, or run
 **1. Build the app**
 
 ```bash
-cd pi-status-menubar
+cd peeknotch
 ./build.sh
 ```
 

@@ -6,10 +6,10 @@ cask "peeknotch" do
   version "@VERSION@"
   sha256 "@SHA256@"
 
-  url "https://github.com/sabuz796/pi-status-menubar/releases/download/v#{version}/PeekNotch-#{version}.dmg"
+  url "https://github.com/sabuz796/peeknotch/releases/download/v#{version}/PeekNotch-#{version}.dmg"
   name "PeekNotch"
   desc "Shows what your coding agents are doing, in the notch or menu bar"
-  homepage "https://github.com/sabuz796/pi-status-menubar"
+  homepage "https://github.com/sabuz796/peeknotch"
 
   depends_on macos: :ventura
 

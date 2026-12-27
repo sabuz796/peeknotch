@@ -67,7 +67,7 @@ Security and privacy release.
 
 - Initial release: menu bar item with live Pi session state, panel, click-to-focus, dashboard, Homebrew cask and DMG install.
 
-[0.1.0]: https://github.com/sabuz796/pi-status-menubar/releases/tag/v0.1.0
-[0.0.3]: https://github.com/sabuz796/pi-status-menubar/releases/tag/v0.0.3
-[0.0.2]: https://github.com/sabuz796/pi-status-menubar/releases/tag/v0.0.2
-[0.0.1]: https://github.com/sabuz796/pi-status-menubar/releases/tag/v0.0.1
+[0.1.0]: https://github.com/sabuz796/peeknotch/releases/tag/v0.1.0
+[0.0.3]: https://github.com/sabuz796/peeknotch/releases/tag/v0.0.3
+[0.0.2]: https://github.com/sabuz796/peeknotch/releases/tag/v0.0.2
+[0.0.1]: https://github.com/sabuz796/peeknotch/releases/tag/v0.0.1
