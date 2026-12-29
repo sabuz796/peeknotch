@@ -81,7 +81,7 @@ test("pi-statusbar extension state machine", async (t) => {
 	const stateFile = path.join(statusDir, "state.d", "sess-1.json");
 	const readState = () => JSON.parse(fs.readFileSync(stateFile, "utf8"));
 	const stateDirPath = path.join(statusDir, "state.d");
-	const TOTAL = 50;
+	const TOTAL = 57;
 	const done = [];
 
 	function step(name, fn) {
@@ -150,6 +150,22 @@ test("pi-statusbar extension state machine", async (t) => {
 			assert.strictEqual(ended.label, "Thinking…");
 		});
 
+		// Pi shortens the chat in the middle of a run. A beat meanwhile must not
+		// say "thinking", and afterwards the run goes on with its clock.
+		const running = readState();
+		await handlers.session_before_compact({ reason: "threshold" }, ctx);
+		step("E compacting is shown", () => {
+			assert.strictEqual(readState().state, "tool");
+			assert.strictEqual(readState().label, "Shortening the chat");
+		});
+		beat();
+		step("E heartbeat keeps compacting", () => assert.strictEqual(readState().label, "Shortening the chat"));
+		await handlers.session_compact({ reason: "threshold" }, ctx);
+		step("E after compacting the run goes on", () => {
+			assert.strictEqual(readState().state, "thinking");
+			assert.strictEqual(readState().startedAt, running.startedAt);
+		});
+
 		// F. Esc / abort settles to idle.
 		await handlers.agent_settled({ aborted: true }, ctx);
 		step("F agent_settled aborted -> idle", () => assert.strictEqual(readState().state, "idle"));
@@ -160,6 +176,16 @@ test("pi-statusbar extension state machine", async (t) => {
 		const finished = readState();
 		step("G agent_settled -> done", () => assert.strictEqual(finished.state, "done"));
 		step("G agent_settled label", () => assert.strictEqual(finished.label, "Done"));
+
+		// /compact on a finished session, twice: one works, one is cancelled.
+		// "done" again would play the finish sound for no turn.
+		for (const end of ["session_compact", "session_compact_failed"]) {
+			await handlers.session_before_compact({ reason: "manual" }, ctx);
+			step(`G /compact shows, then ${end}`, () => assert.strictEqual(readState().label, "Shortening the chat"));
+			await handlers[end]({ reason: "manual" }, ctx);
+			step(`G ${end} -> idle`, () => assert.strictEqual(readState().state, "idle"));
+			await handlers.agent_settled({ aborted: false }, ctx);
+		}
 
 		// A /name rename on a settled session reaches the file without a turn.
 		pi.getSessionName = () => "my fix";

@@ -198,7 +198,7 @@ func panelLabel(_ text: String, font: NSFont = .systemFont(ofSize: 13),
 final class SessionMarkView: NSView {
     private let orb: OrbView
 
-    init(state: OrbState, badge: BotBadge? = nil) {
+    init(state: Look, badge: BotBadge? = nil) {
         orb = OrbView(state: state)
         super.init(frame: NSRect(x: 0, y: 0, width: 22, height: 22))
         translatesAutoresizingMaskIntoConstraints = false
@@ -213,9 +213,9 @@ final class SessionMarkView: NSView {
     required init?(coder: NSCoder) { fatalError("not supported") }
 
     var badge: BotBadge? { orb.badge }
-    var state: OrbState { orb.state }
+    var state: Look { orb.state }
 
-    func show(_ state: OrbState, badge: BotBadge? = nil) {
+    func show(_ state: Look, badge: BotBadge? = nil) {
         orb.show(state)
         orb.badge = badge
     }
@@ -429,7 +429,7 @@ final class MenuPanelViewController: NSViewController {
     // when the session has no terminal to focus; badge is the red ! or green tick;
     // orb is the row's mark; claude puts Claude's logo before the name, not Pi's.
     typealias SessionRow = (bot: BotState, name: String, activity: String, elapsed: String, id: String,
-                            focusHint: String, badge: BotBadge?, orb: OrbState, claude: Bool)
+                            focusHint: String, badge: BotBadge?, orb: Look, claude: Bool)
 
     struct TouchBarSettings {
         var on: Bool

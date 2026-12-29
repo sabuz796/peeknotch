@@ -51,6 +51,7 @@ final class StatusController: NSObject {
     var fileMTimes: [String: Date] = [:]
     var claudeMTimes: [String: Date] = [:]
     var claudeDir = claudeSessionDir
+    let claudeActivity = ClaudeActivity()
     let usage = ClaudeUsage()
     var resets: [ClaudeLimit.Kind] = [] // not yet told
     var userIsHere: () -> Bool = StatusController.isUserHere
@@ -281,6 +282,7 @@ final class StatusController: NSObject {
     }
 
     func forget(_ id: String) {
+        sessions[id]?.claudeID.map(claudeActivity.forget)
         sessions[id] = nil
         lastReported[id] = nil
         finishedAt[id] = nil

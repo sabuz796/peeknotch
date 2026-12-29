@@ -83,12 +83,22 @@ enum SessionReading {
 
     // The orb on a session's row: finer than the bot, it tells thinking from
     // running a tool, and looking things up from changing them. The labels are
-    // the extension's (TOOL_LABELS); an unknown one is just work.
-    static func orbState(of eff: String, label: String) -> OrbState {
+    // the extension's (TOOL_LABELS) and ClaudeActivity's; an unknown one is just work.
+    static func orbState(of eff: String, label: String) -> Look {
         switch eff {
         case "permission": return .waiting
         case "thinking": return .reasoning
-        case "tool": return ["Reading", "Searching", "Browsing files"].contains(label) ? .searching : .working
+        case "tool":
+            switch label {
+            case "Reading", "Searching", "Searching the web", "Browsing files": return .searching
+            case "Editing", "Writing": return .workingGyro
+            case "Shortening the chat": return .compacting
+            case "Running in background": return .background
+            default:
+                // Pi names its own: "Using browser_click".
+                let clicks = label.hasPrefix("Using ") && ["browser", "chrome", "computer", "simulator"].contains { label.lowercased().contains($0) }
+                return clicks ? .usingTap : .working
+            }
         default: return .idle
         }
     }

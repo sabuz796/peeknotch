@@ -64,6 +64,9 @@ struct Session {
     var eff: String = "" // the derived state, set by the app
     var source = SessionSource.pi
     var claudeLink: URL? // opens it in the Claude app
+    var claudeID: String? // names its transcript
+    var claudeRestsSince: Double? // when its last turn ended
+    var isWorking: Bool { state == "thinking" || state == "tool" }
 
     init(json o: [String: Any], id: String) {
         self.id = id

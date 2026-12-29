@@ -2,7 +2,7 @@ import Foundation
 
 // Claude Code's sessions, next to Pi's. Claude keeps one small file per running
 // process, with its status and name; the app only reads them. The transcripts
-// are the Dashboard's: see Scanner.
+// say which tool runs (ClaudeActivity) and feed the Dashboard (Scanner).
 // shortcut: the files themselves are undocumented, move to `claude agents --json`
 // if they change; that is the supported way, but starts a process on every read.
 let claudeAppID = "com.anthropic.claudefordesktop"
@@ -43,6 +43,8 @@ extension Session {
                          "project": ((file["cwd"] as? String ?? "") as NSString).lastPathComponent,
                          "pid": file["pid"] ?? 0, "startedAt": prompted, "ts": seconds("statusUpdatedAt")], id: "claude-" + id)
         self.source = source
+        claudeID = (file["sessionId"] as? String).flatMap(UUID.init(uuidString:))?.uuidString.lowercased()
+        if state == "done" { claudeRestsSince = ts }
         claudeLink = Self.claudeLink(file["hostSessionId"] as? String)
     }
 
@@ -58,8 +60,28 @@ extension Session {
     // live process is what keeps a session fresh. One that started after the
     // file was written is another program with the same number.
     mutating func refreshClaude(now: Double) {
-        guard source != .pi, state == "thinking" || state == "permission", SessionRules.processAlive(pid),
+        guard source != .pi, isWorking || state == "permission", SessionRules.processAlive(pid),
               let start = SessionRules.processStartTime(pid), start <= ts + SessionRules.pidStartTolerance else { return }
         ts = now
+    }
+
+    // Its file says only that Claude is busy.
+    mutating func show(claudeTool newLabel: String) {
+        guard source != .pi, isWorking, claudeRestsSince == nil else { return }
+        (state, label) = (newLabel.isEmpty ? "thinking" : "tool", newLabel)
+    }
+
+    // Its file says idle as soon as the turn ends, also with a command still
+    // running. After an hour it is more likely a server left on: then it rests,
+    // without the news of a finished turn.
+    static let backgroundCap: TimeInterval = 3600
+
+    mutating func show(claudeInBackground running: Bool, now: Double) {
+        guard let since = claudeRestsSince else { return }
+        if running, now - since < Self.backgroundCap {
+            if !isWorking { (state, label) = ("tool", "Running in background") }
+        } else if isWorking {
+            (state, label, ts) = (running ? "idle" : "done", "", since)
+        }
     }
 }

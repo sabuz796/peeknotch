@@ -17,7 +17,8 @@ Versions are tags on this repository. Only released versions are listed here, ne
 - The Dashboard's **Today** has a graph too: your tokens hour by hour. It was left out before, because one day made one column.
 - The Dashboard's **Languages** list says why it is empty when an agent changed files only with terminal commands. Those lines are not counted.
 - The Dashboard's Tools list puts the most used tool first; it was sorted by name.
-- Each session row now has its own orb instead of a second copy of the bot, from [Thinking Orbs](https://www.thinkingorbs.com/) (MIT). Its motion tells thinking, running a tool, looking things up, waiting and idle apart.
+- Each session row now has its own orb instead of a second copy of the bot, from [Thinking Orbs](https://www.thinkingorbs.com/) (MIT). Its motion tells thinking, running a command, looking things up, editing a file, using a browser or an app, waiting and idle apart, for Pi and Claude Code. For Pi it also shows when a long chat is being shortened.
+- A Claude session that ends its turn with a command or an agent still running says **Running in background**, not finished, until that ends.
 - A session without a name now shows how its first prompt starts, with its project next to the status, so two sessions in one folder can be told apart. A long file path in it is only the file's name. `/name` still wins.
 - Clicking a session that runs in Rex opens Rex on that session's tab. This needs **Remote Control** turned on in Rex under Settings > General. For tmux and cmux, the app that shows the pane now comes to the front too.
 - A notch bar at the top centre of the screen, on Macs with and without a notch. It shows the bot and how many sessions are working; move the mouse over it to see every session, and click one to go straight to it, in its terminal or in the Claude app. **Dashboard** opens the full panel under it, and a click on the bot opens the settings.

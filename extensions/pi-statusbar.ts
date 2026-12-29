@@ -139,6 +139,8 @@ function log(level: "info" | "warn" | "error", event: string, fields: Record<str
 const lastGood = new Map<string, { state: State; label: string; startedAt: number }>();
 // Sessions with a UI prompt open: the beat must not clobber "permission".
 const prompting = new Set<string>();
+// Sessions whose chat is being shortened: the beat must not say "thinking".
+const compacting = new Set<string>();
 // How each session's first prompt starts: what tells unnamed sessions apart.
 const firstMessages = new Map<string, string>();
 // The start of Pi's latest reply.
@@ -366,14 +368,17 @@ function writeState(
 		request: state === "permission" ? (requests.get(id) ?? null) : null,
 		ts: now,
 	};
-	if (opts.remember ?? true) lastGood.set(id, { state, label, startedAt });
+	if (opts.remember ?? true) {
+		lastGood.set(id, { state, label, startedAt });
+		compacting.delete(id);
+	}
 	writeAtomic(statePath(id), out);
 	lastCtx.set(id, ctx);
 	if (state === "thinking" || state === "tool") {
 		if (!beat) {
 			beat = setInterval(() => {
 				for (const [sid, sctx] of lastCtx) {
-					if (prompting.has(sid)) continue;
+					if (prompting.has(sid) || compacting.has(sid)) continue;
 					const g = lastGood.get(sid);
 					if (!g || (g.state !== "thinking" && g.state !== "tool")) continue;
 					writeState(sctx, pi, g.state, g.label, { remember: false });
@@ -745,21 +750,32 @@ export default function (pi: ExtensionAPI) {
 			ensureAppRunning();
 		}),
 	);
+	const restore = (ctx: ExtensionContext) => {
+		const g = lastGood.get(sessionIdOf(ctx));
+		// "done" marks the moment a run finished, not a state to come back to:
+		// restoring it makes the app read permission -> done as a new finish.
+		if (!g || g.state === "done") writeState(ctx, pi, "idle", "");
+		else writeState(ctx, pi, g.state, g.label, { clock: g.startedAt });
+	};
 	pi.on("ui_prompt_end", async (_event, ctx) => {
 		try {
-			const id = sessionIdOf(ctx);
-			prompting.delete(id);
-			const g = lastGood.get(id);
+			prompting.delete(sessionIdOf(ctx));
 			ensureAppRunning();
-			// "done" marks the moment a run finished, not a state to come back to:
-			// restoring it makes the app read permission -> done as a new finish.
-			if (!g || g.state === "done") {
-				writeState(ctx, pi, "idle", "");
-				return;
-			}
-			writeState(ctx, pi, g.state, g.label, { clock: g.startedAt });
+			restore(ctx);
 		} catch {}
 	});
+
+	// Pi shortens a long chat, by itself or on /compact. Without heartbeats: a
+	// Pi that never says it ended reads as idle after the app's 3 minute cap.
+	pi.on(
+		"session_before_compact",
+		safe((ctx) => {
+			compacting.add(sessionIdOf(ctx));
+			writeState(ctx, pi, "tool", "Shortening the chat", { remember: false });
+		}),
+	);
+	pi.on("session_compact", safe(restore));
+	pi.on("session_compact_failed", safe(restore));
 
 	// Full run settled. aborted (Esc) → idle, else done.
 	pi.on("agent_settled", async (event, ctx) => {
@@ -791,6 +807,7 @@ export default function (pi: ExtensionAPI) {
 			lastCtx.delete(id);
 			lastGood.delete(id);
 			prompting.delete(id);
+			compacting.delete(id);
 			firstMessages.delete(id);
 			lastMessages.delete(id);
 			stopBeatIfIdle();

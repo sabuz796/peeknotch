@@ -24,7 +24,7 @@ final class MenuPanelTests: XCTestCase {
 
     private func row(_ id: String, _ bot: BotState, _ activity: String, _ elapsed: String,
                      name: String? = nil, focusHint: String = "",
-                     badge: BotBadge? = nil, orb: OrbState = .idle) -> MenuPanelViewController.SessionRow {
+                     badge: BotBadge? = nil, orb: Look = .idle) -> MenuPanelViewController.SessionRow {
         (bot, name ?? id, activity, elapsed, id, focusHint, badge, orb, false)
     }
 
@@ -67,12 +67,19 @@ final class MenuPanelTests: XCTestCase {
     }
 
     func testEachStateHasItsOrb() {
-        func orb(_ state: String, _ label: String = "", at: Double) -> OrbState {
+        func orb(_ state: String, _ label: String = "", at: Double) -> Look {
             StatusController.panelRows([Session(json: ["state": state, "ts": now, "label": label], id: "a")], now: at)[0].orb
         }
         XCTAssertEqual(orb("thinking", at: now), .reasoning)
-        XCTAssertEqual(orb("tool", "Editing", at: now), .working)
+        XCTAssertEqual(orb("tool", "Running command", at: now), .working)
+        XCTAssertEqual(orb("tool", "Editing", at: now), .workingGyro)
+        XCTAssertEqual(orb("tool", "Writing", at: now), .workingGyro)
         XCTAssertEqual(orb("tool", "Searching", at: now), .searching)
+        XCTAssertEqual(orb("tool", "Searching the web", at: now), .searching)
+        XCTAssertEqual(orb("tool", "Shortening the chat", at: now), .compacting)
+        XCTAssertEqual(orb("tool", "Using the browser", at: now), .usingTap)
+        XCTAssertEqual(orb("tool", "Using browser_click", at: now), .usingTap, "a tool of Pi's own")
+        XCTAssertEqual(orb("tool", "Using todo", at: now), .working)
         XCTAssertEqual(orb("permission", at: now), .waiting)
         XCTAssertEqual(orb("done", at: now), .idle)
         XCTAssertEqual(orb("thinking", at: now + 200), .idle, "a stale session rests")

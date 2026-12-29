@@ -10,7 +10,7 @@ let quitIntentPath = (stateRootDir as NSString).appendingPathComponent("quit-int
 let sessionRootDir = (NSHomeDirectory() as NSString).appendingPathComponent(".pi/agent/sessions")
 // One file per running Claude Code process. Claude's own folder: read only.
 let claudeSessionDir = (NSHomeDirectory() as NSString).appendingPathComponent(".claude/sessions")
-// Claude Code's transcripts. Read only, and only for the numbers in them.
+// Claude Code's transcripts. Read only, and only for the numbers and tool names in them.
 let claudeProjectDir = (NSHomeDirectory() as NSString).appendingPathComponent(".claude/projects")
 let dashboardCachePath = (stateRootDir as NSString).appendingPathComponent("dashboard-cache.json")
 // Drop point when a click-to-focus command fails: the extension re-detects

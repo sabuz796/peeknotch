@@ -27,6 +27,18 @@ small orb (badge included) whose motion shows what that session is doing, its cu
 idle one says how long it has rested, like **Idle · 2h**. The last line
 shows today's tokens and cost.
 
+| The orb | What the session is doing |
+|---|---|
+| A few bright dots wander | Thinking |
+| A bright spot sweeps over it | Reading or searching files or the web |
+| It spins | Running a command, or another tool |
+| It spins at a tilt | Editing or writing a file |
+| Dots light up where it clicks | Using a browser, or an app on your Mac |
+| A few large dots turn slowly | A command or an agent still runs in the background (Claude Code only) |
+| It squeezes together | Shortening a long chat (Pi only: Claude Code tells this only afterwards) |
+| Dim, with a red **!** | Waiting for you |
+| It turns slowly | Idle |
+
 The **⋯** button opens a short menu with the settings and app actions. A click on the bot in the notch bar opens the same menu:
 
 - **Bot**: **In the Notch** (the default) or **In the Menu Bar**. The Allow and Deny buttons and the session card
@@ -76,13 +88,19 @@ plan's 5-hour and weekly limits: how much is used, and when each starts over. Wh
 notch bar counts down to the reset. When a limit resets, the notch bar says so and confetti falls; if you
 are away, it waits until you are back.
 
+When Claude ends its turn but leaves a command or an agent running, the row says **Running in background** and the
+turn counts as finished only once that ends. After an hour the session rests anyway, without the finish sound or
+card, because it is then most likely a server you left on.
+
 - There is no login in this app, and it never sees yours. It reads the small status files Claude Code keeps in
-  `~/.claude/sessions` and, for the Dashboard, the session files in `~/.claude/projects`. Those hold your
+  `~/.claude/sessions` and, for the Dashboard and to say which tool a busy session is using or whether something still runs
+  in the background, the session files in `~/.claude/projects`. Those hold your
   conversations too, but only numbers and names are taken from them: tokens, days, models, tools, project folders
   and lines per language. What was said is never saved or shown. It changes nothing in `~/.claude`.
 - For the limits it runs `claude -p "/usage"` every few minutes, which uses none of your limit. This needs the
   `claude` command, signed in to a paid plan. Without it, the bars stay hidden.
-- Neither is a fixed interface of Claude Code, so an update can hide the sessions or the bars until this app catches up.
+- Neither is a fixed interface of Claude Code, so an update can hide the sessions or the bars, or show only
+  that Claude is thinking, until this app catches up.
 - Allow and Deny work for Pi only.
 
 **Risky commands.** Pi asks before it runs a recursive `rm`, `sudo`, or `chmod`/`chown` with `777`. The

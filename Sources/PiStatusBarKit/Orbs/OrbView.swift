@@ -3,22 +3,22 @@ import Cocoa
 // A Thinking Orb: a small ball of dots whose motion says what a session is
 // doing. OrbCore moves the dots; this puts them on screen in the label colour.
 final class OrbView: AnimatedView {
-    private(set) var state: OrbState
+    private(set) var state: Look
     private var engine: OrbEngine
     private var time = 0.0 // ms on the clock every orb of this state shares
 
-    init(state: OrbState) {
+    init(state: Look) {
         self.state = state
         engine = Self.engine(state)
         super.init(frame: NSRect(x: 0, y: 0, width: BotShape.canvas, height: BotShape.canvas))
     }
     required init?(coder: NSCoder) { fatalError("not supported") }
 
-    private static func engine(_ state: OrbState) -> OrbEngine {
-        OrbEngine(OrbConfig(look: Look(state, .default), size: BotShape.canvas, density: 1, dotSize: 1, tilt: 20, direction: nil))
+    private static func engine(_ state: Look) -> OrbEngine {
+        OrbEngine(OrbConfig(look: state, size: BotShape.canvas, density: 1, dotSize: 1, tilt: 20, direction: nil))
     }
 
-    func show(_ newState: OrbState) {
+    func show(_ newState: Look) {
         guard newState != state else { return }
         state = newState
         engine = Self.engine(newState)

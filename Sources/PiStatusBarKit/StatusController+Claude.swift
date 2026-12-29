@@ -32,7 +32,14 @@ extension StatusController {
         for id in removed { forget("claude-" + id) }
         for (id, s) in loaded { sessions[id] = s }
         let now = Date().timeIntervalSince1970
-        for id in sessions.keys { sessions[id]?.refreshClaude(now: now) }
+        for (id, var s) in sessions where s.source != .pi {
+            if s.claudeRestsSince != nil, let transcript = s.claudeID, let start = SessionRules.processStartTime(s.pid) {
+                s.show(claudeInBackground: claudeActivity.inBackground(transcript, processStart: start, now: now), now: now)
+            }
+            s.refreshClaude(now: now)
+            if s.isWorking, let transcript = s.claudeID { s.show(claudeTool: claudeActivity.label(for: transcript)) }
+            sessions[id] = s
+        }
     }
 
     // A source was turned on or off: start over, and read every file again.

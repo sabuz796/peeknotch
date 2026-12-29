@@ -67,8 +67,8 @@ and it never asks for or reads your logins. Your agents still talk to their own 
 - **Pi:** a small add-on tells PeekNotch what Pi is doing. The Dashboard also counts from Pi's history files.
 - **Claude Code:** its status and history files. PeekNotch changes nothing in them.
 
-Those history files hold your conversations too. The Dashboard takes only names and numbers from them, such as
-the project, the model and the token count. What you and Claude said is never saved or shown.
+Those history files hold your conversations too. PeekNotch takes only names and numbers from them, such as
+the project, the model, the tool in use and the token count. What you and Claude said is never saved or shown.
 
 **What it saves**
 

@@ -16,7 +16,7 @@ enum NotchRules {
         let id: String
         let name: String
         let project: String // empty when it is already the name
-        let orb: OrbState
+        let orb: Look
         let badge: BotBadge?
         let state: BotState // .done only while the green tick shows
         let status: String

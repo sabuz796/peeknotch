@@ -25,7 +25,7 @@ What the bot plays: working (thinking or tool), waiting (permission), idle (ever
 _Avoid_: mode, status, animation
 
 **Orb**:
-The ball of moving dots on a session's row, in the Now view and the notch bar. Its motion tells thinking, running a tool, looking things up, waiting and idle apart. Mapped from the effective state and the label in the SessionReading module.
+The ball of moving dots on a session's row, in the Now view and the notch bar. Its motion tells thinking, running a command, looking things up, editing, using a browser or app, shortening the chat, work left in the background, waiting and idle apart. Mapped from the effective state and the label in the SessionReading module.
 _Avoid_: spinner, loader, dot
 
 **Badge**:

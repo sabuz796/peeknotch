@@ -94,7 +94,7 @@ land untested.
 | `Sources/PiStatusBarKit/Updates/` | Updates: `Updater` drives Sparkle, `UpdateState` holds what the cards and the line say |
 | `Sources/PiStatusBarKit/Orbs/` | The orb on each session row: `OrbCore` is Thinking Orbs, unchanged, and `OrbView` draws it |
 | `Sources/PiStatusBarKit/Notch/` | The notch bar: its rules (`NotchRules`), its window (`NotchController`) and its contents (`NotchView`) |
-| `Sources/PiStatusBarKit/Claude/` | Reading Claude's session files (`ClaudeSessions`) and limits (`ClaudeUsage`), the two bars (`ClaudeLimitsView`) and the confetti |
+| `Sources/PiStatusBarKit/Claude/` | Reading Claude's session files (`ClaudeSessions`), the tool it is using and what it left in the background (`ClaudeActivity`) and limits (`ClaudeUsage`), the two bars (`ClaudeLimitsView`) and the confetti |
 | `Sources/PiStatusBarKit/TouchBar.swift` | The Touch Bar bot: the private Control Strip calls, the hardware check, the bar it opens |
 | `Sources/PiStatusBarKit/MenuPanel.swift` | The panel: the Now/Dashboard switch, session rows, the ⋯ menu |
 | `Sources/PiStatusBarKit/Sounds.swift` | The two notification sounds and when they fire |
