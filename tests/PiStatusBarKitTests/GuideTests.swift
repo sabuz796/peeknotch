@@ -6,8 +6,8 @@ final class GuideTests: XCTestCase {
     func testWhatIsInstalled() throws {
         let home = NSTemporaryDirectory() + "pistatusbar-guide-\(UUID().uuidString)", files = FileManager.default
         defer { try? files.removeItem(atPath: home) }
-        func found(app: Bool = false) -> Set<SessionSource> {
-            StatusController.findInstalled(home: home, folders: [home + "/bin"], claudeApp: app)
+        func found(app: Bool = false, codexApp: Bool = false) -> Set<SessionSource> {
+            StatusController.findInstalled(home: home, folders: [home + "/bin"], claudeApp: app, codexApp: codexApp)
         }
         func folder(_ path: String) throws { try files.createDirectory(atPath: home + path, withIntermediateDirectories: true) }
         try folder("/bin")
@@ -26,17 +26,25 @@ final class GuideTests: XCTestCase {
         XCTAssertEqual(found(app: true), [.pi, .claudeApp], "the app makes that folder too")
         XCTAssertTrue(files.createFile(atPath: home + "/bin/claude", contents: nil, attributes: [.posixPermissions: 0o755]))
         XCTAssertEqual(found(app: true), [.pi, .claudeCLI, .claudeApp])
+        try folder("/.codex/sessions")
+        XCTAssertEqual(found(), [.pi, .claudeCLI, .codexCLI])
+        XCTAssertEqual(found(codexApp: true), [.pi, .claudeCLI, .codexApp], "the app makes that folder too")
+        XCTAssertTrue(files.createFile(atPath: home + "/bin/codex", contents: nil, attributes: [.posixPermissions: 0o755]))
+        XCTAssertEqual(found(codexApp: true), [.pi, .claudeCLI, .codexCLI, .codexApp])
     }
 
     func testWhatIsSaid() {
         func said(_ s: Set<SessionSource>) -> String { Guide(followed: s).text }
-        XCTAssertEqual(said([]), "I show your Pi and Claude Code sessions up here. Install one of them to begin.")
+        XCTAssertEqual(said([]), "I show your Pi, Claude Code and Codex sessions up here. Install one of them to begin.")
         XCTAssertEqual(said([.pi]), "Start Pi in your terminal and I’ll appear.")
         XCTAssertEqual(said([.claudeCLI]), "Start Claude Code in your terminal and I’ll appear.")
         XCTAssertEqual(said([.claudeApp]), "Start a Code session in the Claude app and I’ll appear.")
+        XCTAssertEqual(said([.codexCLI]), "Start Codex in your terminal and I’ll appear.")
+        XCTAssertEqual(said([.codexApp]), "Start a task in the Codex app and I’ll appear.")
+        XCTAssertEqual(said([.claudeApp, .codexApp]), "Start the Claude app or the Codex app and I’ll appear.")
         XCTAssertEqual(said([.claudeApp, .pi]), "Start Pi or the Claude app and I’ll appear.")
         XCTAssertEqual(said([.claudeApp, .claudeCLI, .pi]), "Start Pi, Claude CLI or the Claude app and I’ll appear.")
-        XCTAssertEqual(Guide(followed: []).buttons, [.getPi, .getClaude, .quit])
+        XCTAssertEqual(Guide(followed: []).buttons, [.getPi, .getClaude, .getCodex, .quit])
         XCTAssertEqual(Guide(followed: [.pi]).buttons, [.ok], "Pi starts the app by itself")
         XCTAssertEqual(Guide(followed: [.pi, .claudeCLI]).buttons, [.login, .ok])
     }

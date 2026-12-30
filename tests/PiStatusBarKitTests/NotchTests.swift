@@ -106,7 +106,7 @@ final class NotchTests: XCTestCase {
     // MARK: the bar
 
     private func row(_ id: String, _ bot: BotState) -> MenuPanelViewController.SessionRow {
-        (bot, id, "Editing", "", id, "", nil, .idle, false)
+        (bot, id, "Editing", "", id, "", nil, .idle, .pi)
     }
 
     private func makeBar() -> (NotchController, () -> [String], (Double) -> Void) {
@@ -475,13 +475,13 @@ final class NotchTests: XCTestCase {
 
     func testALongListScrollsAndLeavesTheLimitsOnScreen() {
         func rows(_ n: Int) -> [MenuPanelViewController.SessionRow] {
-            (0..<n).map { (.idle, "s\($0)", "Idle", "", "s\($0)", "", nil, .idle, true) }
+            (0..<n).map { (.idle, "s\($0)", "Idle", "", "s\($0)", "", nil, .idle, .claude) }
         }
         let bar = NotchController()
         bar.mouse = { bar.view.window.map { NSPoint(x: $0.frame.midX, y: $0.frame.midY) } ?? .zero }
         bar.setOn(true)
         defer { bar.setOn(false) }
-        bar.limits = [ClaudeLimit(kind: .session, percent: 11, resetsAt: nil)]
+        bar.limits = [PlanLimit(kind: .session, percent: 11, resetsAt: nil)]
         bar.update(rows: rows(3), asks: [])
         bar.setHovered(true)
         XCTAssertEqual(bar.view.listBox.height, 132, "all three")

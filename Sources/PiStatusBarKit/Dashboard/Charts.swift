@@ -6,11 +6,11 @@ final class ColumnChartView: NSView, NSViewToolTipOwner {
     // readable; bucket into weeks if people want the full history in the chart.
     static let maxDays = 60
     let days: [DayUsage]
-    private let showsBoth: Bool
+    private let showsAll: Bool
     private let unit: String
 
-    init(days: [DayUsage], showsBoth: Bool = false, unit: String = "day") {
-        self.showsBoth = showsBoth
+    init(days: [DayUsage], showsAll: Bool = false, unit: String = "day") {
+        self.showsAll = showsAll
         self.unit = unit
         self.days = Array(days.suffix(ColumnChartView.maxDays))
         super.init(frame: .zero)
@@ -44,7 +44,7 @@ final class ColumnChartView: NSView, NSViewToolTipOwner {
     func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData: UnsafeMutableRawPointer?) -> String {
         let day = days[min(max(0, Int(point.x / (columnWidth + gap))), days.count - 1)]
         return Format.shortDay(day.day) + "\n"
-            + (showsBoth ? Format.split(day.claude, of: day.tokens, Format.tokens) : Format.tokens(day.tokens) + " tokens")
+            + (showsAll ? Format.split(day.parts, Format.tokens) : Format.tokens(day.tokens) + " tokens")
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -60,8 +60,7 @@ final class ColumnChartView: NSView, NSViewToolTipOwner {
                 continue
             }
             let height = max(2, CGFloat(day.tokens) / CGFloat(peak) * bounds.height)
-            for (agent, part) in zip(Agent.allCases, Format.parts(of: height, claude: Double(day.claude),
-                                                                  total: Double(day.tokens), gap: 1)) where part.width > 0 {
+            for (agent, part) in zip(Agent.allCases, Format.parts(of: height, day.parts, gap: 1)) where part.width > 0 {
                 Palette.fill(agent).setFill()
                 NSBezierPath(roundedRect: NSRect(x: x, y: part.x, width: width, height: part.width),
                              xRadius: min(2, width / 2, part.width / 2), yRadius: min(2, width / 2, part.width / 2)).fill()

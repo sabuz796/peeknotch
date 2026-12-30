@@ -9,12 +9,24 @@ let claudeAppID = "com.anthropic.claudefordesktop"
 
 enum SessionSource: String, CaseIterable {
     case pi = "showPi", claudeCLI = "showClaudeCLI", claudeApp = "showClaudeApp" // the settings' keys
+    case codexCLI = "showCodexCLI", codexApp = "showCodexApp"
+
+    var agent: Agent {
+        switch self {
+        case .pi: .pi
+        case .claudeCLI, .claudeApp: .claude
+        case .codexCLI, .codexApp: .codex
+        }
+    }
+    var isApp: Bool { self == .claudeApp || self == .codexApp }
 
     var title: String {
         switch self {
         case .pi: "Pi"
         case .claudeCLI: "Claude CLI"
         case .claudeApp: "Claude App"
+        case .codexCLI: "Codex CLI"
+        case .codexApp: "Codex App"
         }
     }
 
@@ -45,7 +57,7 @@ extension Session {
         self.source = source
         claudeID = (file["sessionId"] as? String).flatMap(UUID.init(uuidString:))?.uuidString.lowercased()
         if state == "done" { claudeRestsSince = ts }
-        claudeLink = Self.claudeLink(file["hostSessionId"] as? String)
+        appLink = Self.claudeLink(file["hostSessionId"] as? String)
     }
 
     // Opens this session in the Claude app; without a usable id, just the app.
@@ -60,14 +72,14 @@ extension Session {
     // live process is what keeps a session fresh. One that started after the
     // file was written is another program with the same number.
     mutating func refreshClaude(now: Double) {
-        guard source != .pi, isWorking || state == "permission", SessionRules.processAlive(pid),
+        guard source.agent == .claude, isWorking || state == "permission", SessionRules.processAlive(pid),
               let start = SessionRules.processStartTime(pid), start <= ts + SessionRules.pidStartTolerance else { return }
         ts = now
     }
 
     // Its file says only that Claude is busy.
     mutating func show(claudeTool newLabel: String) {
-        guard source != .pi, isWorking, claudeRestsSince == nil else { return }
+        guard source.agent == .claude, isWorking, claudeRestsSince == nil else { return }
         (state, label) = (newLabel.isEmpty ? "thinking" : "tool", newLabel)
     }
 

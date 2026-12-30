@@ -9,7 +9,7 @@ final class StatsView: NSView {
     private let unit = NSTextField(labelWithString: "tokens")
     private let facts = NSTextField(labelWithString: "")
     private let rangeControl = PanelSegments(labels: StatsRange.allCases.map(\.label), small: true)
-    // Only with two agents to choose from.
+    // Only with more than one agent to choose from.
     private let agentControl = PanelSegments(labels: ["All"] + Agent.allCases.map { " " + $0.label }, small: true)
     private let split = SplitView()
     private let chartHolder = NSView()
@@ -40,7 +40,7 @@ final class StatsView: NSView {
         agentControl.setAccessibilityLabel("Agent")
         // Grey, so a logo stays readable on the picked one.
         agentControl.fill = NSColor(white: 0.45, alpha: 1)
-        for (i, mark) in [LanguageMarks.mark(forModel: "claude"), LanguageMarks.pi].enumerated() {
+        for (i, mark) in Agent.allCases.map(LanguageMarks.mark(of:)).enumerated() {
             if let image = mark?.sized(12) { agentControl.buttons[i + 1].image = image }
         }
         split.picked = { [weak self] agent in self?.pick(agent) }
@@ -123,17 +123,18 @@ final class StatsView: NSView {
 
         let canPick = snapshot.agents.count > 1
         agentControl.isHidden = !canPick
+        for (i, agent) in Agent.allCases.enumerated() { agentControl.buttons[i + 1].isHidden = !snapshot.agents.contains(agent) }
         agentControl.selectedSegment = snapshot.shown.flatMap(Agent.allCases.firstIndex).map { $0 + 1 } ?? 0
         heroTop.constant = canPick ? 30 : 2
-        split.isHidden = !snapshot.showsBoth || snapshot.tokens.total == 0
+        split.isHidden = !snapshot.showsAll || snapshot.tokens.total == 0
         splitHeight.constant = split.isHidden ? 0 : 34
-        split.show(claude: snapshot.claudeTokens, total: snapshot.tokens.total)
+        split.show(snapshot.parts, of: snapshot.agents)
 
         chartHolder.subviews.forEach { $0.removeFromSuperview() }
         let columns = snapshot.hours ?? snapshot.days
         let showChart = columns.count > 1
         if showChart {
-            let chart = ColumnChartView(days: columns, showsBoth: snapshot.showsBoth, unit: snapshot.hours == nil ? "day" : "hour")
+            let chart = ColumnChartView(days: columns, showsAll: snapshot.showsAll, unit: snapshot.hours == nil ? "day" : "hour")
             chart.frame = chartHolder.bounds
             chart.autoresizingMask = [.width, .height]
             chartHolder.addSubview(chart)
@@ -150,7 +151,7 @@ final class StatsView: NSView {
     // Values in the label colour, words in secondary, so the numbers lead.
     private func factsLine(_ s: DashboardSnapshot) -> NSAttributedString {
         var parts: [(String, String)] = []
-        if s.cost.total > 0 { parts.append((Format.cost(s.cost.total), s.showsBoth ? "Pi cost" : "cost")) }
+        if s.cost.total > 0 { parts.append((Format.cost(s.cost.total), s.showsAll ? "Pi cost" : "cost")) }
         parts.append((Format.count(s.sessions), s.sessions == 1 ? "session" : "sessions"))
         parts.append((Format.count(s.activeDays), s.activeDays == 1 ? "active day" : "active days"))
         let out = NSMutableAttributedString()
@@ -169,30 +170,30 @@ final class StatsView: NSView {
     private func applyList() {
         let s = snapshot
         let rows: [RankedRow]
-        func split(_ claude: Int, _ total: Int, _ words: (Int) -> String) -> String {
-            s.showsBoth ? Format.split(claude, of: total, words) : ""
+        func split(_ parts: [Agent: Int], _ words: (Int) -> String) -> String {
+            s.showsAll ? Format.split(parts, words) : ""
         }
         switch listControl.selectedSegment {
         case 1:
             rows = s.projects.map {
                 RankedRow($0.label, Format.listValue($0, s.metric), Format.listMagnitude($0, s.metric),
-                          claude: $0.claude, split: split($0.claude, $0.tokens, Format.tokens))
+                          parts: $0.parts, split: split($0.parts, Format.tokens))
             }
         case 2:
             rows = s.languages.map {
                 RankedRow($0.name, Format.count($0.lines) + " lines", Double($0.lines),
-                          claude: $0.claude, split: split($0.claude, $0.lines) { Format.count($0) + " lines" },
+                          parts: $0.parts, split: split($0.parts) { Format.count($0) + " lines" },
                           mark: LanguageMarks.mark(for: $0.name), symbol: LanguageMarks.symbol(for: $0.name))
             }
         case 3:
             rows = s.tools.map {
                 RankedRow($0.label, Format.count($0.count), Double($0.count),
-                          claude: $0.claude, split: split($0.claude, $0.count, Format.count))
+                          parts: $0.parts, split: split($0.parts, Format.count))
             }
         default:
             rows = s.models.map {
                 RankedRow($0.label, Format.listValue($0, s.metric), Format.listMagnitude($0, s.metric),
-                          claude: $0.claude, split: split($0.claude, $0.tokens, Format.tokens),
+                          parts: $0.parts, split: split($0.parts, Format.tokens),
                           mark: LanguageMarks.mark(forModel: $0.label), symbol: LanguageMarks.modelSymbol)
             }
         }
@@ -200,7 +201,7 @@ final class StatsView: NSView {
         // Only edits made with a tool say which file and how many lines.
         let unseen = listControl.selectedSegment == 2 && s.tokens.total > 0
         let list = RankedListView(rows: rows, empty: unseen
-            ? "No lines counted. Only the Edit and Write tools count here, not files changed with terminal commands."
+            ? "No lines counted. Only the tools for editing files count here, not files changed with terminal commands."
             : "Nothing in this range yet")
         list.translatesAutoresizingMaskIntoConstraints = false
         listDocument.addSubview(list)

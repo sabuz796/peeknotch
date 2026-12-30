@@ -61,7 +61,7 @@ final class ClaudeActivity {
     private static let backgroundLength = 4 * 1024 * 1024
 
     // The file from here on, without the line the start cuts in two.
-    private static func lines(of path: String, from start: Int, whole: Bool = false) -> Data {
+    static func lines(of path: String, from start: Int, whole: Bool = false) -> Data {
         guard let file = FileHandle(forReadingAtPath: path) else { return Data() }
         defer { try? file.close() }
         try? file.seek(toOffset: UInt64(max(0, start)))

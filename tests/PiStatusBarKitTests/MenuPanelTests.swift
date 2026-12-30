@@ -25,7 +25,7 @@ final class MenuPanelTests: XCTestCase {
     private func row(_ id: String, _ bot: BotState, _ activity: String, _ elapsed: String,
                      name: String? = nil, focusHint: String = "",
                      badge: BotBadge? = nil, orb: Look = .idle) -> MenuPanelViewController.SessionRow {
-        (bot, name ?? id, activity, elapsed, id, focusHint, badge, orb, false)
+        (bot, name ?? id, activity, elapsed, id, focusHint, badge, orb, .pi)
     }
 
     // MARK: panelRows
@@ -297,7 +297,7 @@ final class MenuPanelTests: XCTestCase {
         settings.permission = true
         settings.openAtLogin = true
         panel.settings = { settings }
-        XCTAssertEqual(lines(panel.settingsMenu()), ["Bot", "Sessions", "(Claude Limits)", "Sounds", "-", "✓ Open at Login", "Help", "-", "Quit PeekNotch"])
+        XCTAssertEqual(lines(panel.settingsMenu()), ["Bot", "Sessions", "(Limits)", "Sounds", "-", "✓ Open at Login", "Help", "-", "Quit PeekNotch"])
         func sessions(_ installed: Set<SessionSource>, _ followed: Set<SessionSource>) -> [String] {
             (settings.installed, settings.followed) = (installed, followed)
             let items = panel.settingsMenu().item(withTitle: "Sessions")?.submenu?.items ?? []
@@ -305,25 +305,28 @@ final class MenuPanelTests: XCTestCase {
             return items.map { ($0.state == .on ? "✓ " : "") + ($0.isEnabled ? $0.title : "(\($0.title))") + ($0.badge?.stringValue.map { " " + $0 } ?? "") }
         }
         if #available(macOS 14.0, *) {
-            XCTAssertEqual(sessions([], []), ["(Pi) Not Installed", "(Claude CLI) Not Installed", "(Claude App) Not Installed"])
-            XCTAssertEqual(sessions([.pi], [.pi]), ["✓ (Pi) Only One On", "(Claude CLI) Not Installed", "(Claude App) Not Installed"])
-            XCTAssertEqual(sessions([.pi, .claudeApp], [.pi, .claudeApp]), ["✓ Pi", "(Claude CLI) Not Installed", "✓ Claude App"])
+            XCTAssertEqual(sessions([], []), ["(Pi) Not Installed", "(Claude CLI) Not Installed", "(Claude App) Not Installed",
+                                             "(Codex CLI) Not Installed", "(Codex App) Not Installed"])
+            XCTAssertEqual(sessions([.pi], [.pi]), ["✓ (Pi) Only One On", "(Claude CLI) Not Installed", "(Claude App) Not Installed",
+                                                   "(Codex CLI) Not Installed", "(Codex App) Not Installed"])
+            XCTAssertEqual(sessions([.pi, .claudeApp, .codexApp], [.pi, .claudeApp]),
+                           ["✓ Pi", "(Claude CLI) Not Installed", "✓ Claude App", "(Codex CLI) Not Installed", "Codex App"])
         }
 
-        settings.installed = [.pi, .claudeCLI, .claudeApp]
+        settings.installed = Set(SessionSource.allCases)
         settings.followed = [.claudeCLI]
         settings.confetti = true
         settings.touchBar = .init(on: false, showText: true, showTimer: false)
         let menu = panel.settingsMenu()
-        XCTAssertEqual(lines(menu), ["Bot", "Sessions", "Claude Limits", "Touch Bar", "Sounds", "-", "✓ Open at Login", "Help", "-", "Quit PeekNotch"])
+        XCTAssertEqual(lines(menu), ["Bot", "Sessions", "Limits", "Touch Bar", "Sounds", "-", "✓ Open at Login", "Help", "-", "Quit PeekNotch"])
         func sub(_ title: String) -> [String] { lines(menu.item(withTitle: title)?.submenu) }
         XCTAssertEqual(sub("Bot"), ["✓ In the Notch", "In the Menu Bar", "-", "✓ Hide After 5 Minutes"], "no text settings for the notch")
-        XCTAssertEqual(sub("Sessions"), ["Pi", "✓ (Claude CLI)", "Claude App"], "the last one stays on")
+        XCTAssertEqual(sub("Sessions"), ["Pi", "✓ (Claude CLI)", "Claude App", "Codex CLI", "Codex App"], "the last one stays on")
         let logos = menu.item(withTitle: "Sessions")?.submenu?.items.map(\.image) ?? []
-        XCTAssertEqual(logos.map { $0?.size }, Array(repeating: NSSize(width: 14, height: 14), count: 3), "each agent has its logo")
+        XCTAssertEqual(logos.map { $0?.size }, Array(repeating: NSSize(width: 14, height: 14), count: 5), "each agent has its logo")
         XCTAssertEqual(LanguageMarks.pi?.image.size, NSSize(width: 24, height: 24), "the shared one keeps its size")
-        XCTAssertNotEqual(logos.first??.tiffRepresentation, logos.last??.tiffRepresentation, "Pi's is not Claude's")
-        XCTAssertEqual(sub("Claude Limits"), ["Show Limits", "✓ (Confetti at Reset)"])
+        XCTAssertEqual(Set([0, 1, 3].map { logos[$0]?.tiffRepresentation }).count, 3, "each its own")
+        XCTAssertEqual(sub("Limits"), ["Show Limits", "✓ (Confetti at Reset)"])
         XCTAssertEqual(sub("Touch Bar"), ["Show in Touch Bar", "✓ (Show Activity Text)", "(Show Timer)"])
         XCTAssertEqual(sub("Sounds"), ["✓ When Waiting", "When Done"])
         XCTAssertEqual(sub("Help"), ["(Check for Updates…)", "(Check Every Day)", "-", "Report a Bug…", "About PeekNotch"], "a copy without the key")
@@ -341,7 +344,7 @@ final class MenuPanelTests: XCTestCase {
     func testEachLineDoesItsOwnThing() throws {
         let panel = settingsPanel()
         var settings = MenuPanelViewController.Settings.off, log: [String] = []
-        settings.installed = [.pi, .claudeCLI, .claudeApp]
+        settings.installed = Set(SessionSource.allCases)
         settings.followed = settings.installed
         (settings.limits, settings.confetti) = (true, true)
         settings.touchBar = .init(on: true, showText: true, showTimer: true)
@@ -357,7 +360,7 @@ final class MenuPanelTests: XCTestCase {
         }
         pickAll(panel.settingsMenu())
         // The bot is in the menu bar, so picking that place again changes nothing.
-        XCTAssertEqual(log, ["notchBar", "showLabel", "showTimer", "hideWhenIdle", "showPi", "showClaudeCLI", "showClaudeApp",
+        XCTAssertEqual(log, ["notchBar", "showLabel", "showTimer", "hideWhenIdle", "showPi", "showClaudeCLI", "showClaudeApp", "showCodexCLI", "showCodexApp",
                              "claudeLimits", "confetti", "touchBar", "touchBarText", "touchBarTimer", "permissionSound", "doneSound",
                              "openAtLogin", "report", "about", "quit"])
     }

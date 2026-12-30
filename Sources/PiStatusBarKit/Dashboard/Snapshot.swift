@@ -4,7 +4,7 @@ private struct Accumulator {
     var tokens = 0
     var cost = 0.0
     var count = 0
-    var claude = 0
+    var parts: [Agent: Int] = [:]
 }
 
 // The earliest day a range includes, or nil for the whole history.
@@ -49,7 +49,7 @@ func buildSnapshot(_ contributions: [FileContribution], range: StatsRange,
             snapshot.todayCost = snapshot.todayCost + bucket.cost
         }
         guard snapshot.shown == nil || snapshot.shown == contribution.agent else { continue }
-        let isClaude = contribution.agent == .claude
+        let agent = contribution.agent
         let kept = contribution.byDay.filter { included($0.key) }
         guard !kept.isEmpty else { continue }
         let isSession = !contribution.cwd.isEmpty && !contribution.child
@@ -60,39 +60,39 @@ func buildSnapshot(_ contributions: [FileContribution], range: StatsRange,
         for (day, bucket) in kept {
             snapshot.tokens = snapshot.tokens + bucket.tokens
             snapshot.cost = snapshot.cost + bucket.cost
-            if isClaude { snapshot.claudeTokens += bucket.tokens.total }
+            snapshot.parts[agent, default: 0] += bucket.tokens.total
 
             for (model, totals) in bucket.byModel {
                 var entry = models[model] ?? Accumulator()
                 entry.tokens += totals.total
                 entry.count += totals.records
                 entry.cost += bucket.costByModel[model] ?? 0
-                if isClaude { entry.claude += totals.total }
+                entry.parts[agent, default: 0] += totals.total
                 models[model] = entry
             }
             for (name, count) in bucket.toolCalls {
-                // Pi's "bash" and Claude's "Bash" are one row, under Claude's name.
+                // Pi's "bash" and the others' "Bash" are one row, under their name.
                 let key = name.lowercased()
                 var entry = tools[key] ?? Accumulator()
                 entry.count += count
-                if isClaude { entry.claude += count }
+                entry.parts[agent, default: 0] += count
                 tools[key] = entry
-                if isClaude || toolNames[key] == nil { toolNames[key] = name }
+                if agent != .pi || toolNames[key] == nil { toolNames[key] = name }
             }
             for (ext, lines) in bucket.linesByLanguage {
                 languages[languageName(forExtension: ext), default: Accumulator()].count += lines
-                if isClaude { languages[languageName(forExtension: ext)]?.claude += lines }
+                languages[languageName(forExtension: ext)]?.parts[agent, default: 0] += lines
             }
 
             var dayEntry = days[day] ?? Accumulator()
             dayEntry.tokens += bucket.tokens.total
             dayEntry.cost += bucket.cost.total
-            if isClaude { dayEntry.claude += bucket.tokens.total }
+            dayEntry.parts[agent, default: 0] += bucket.tokens.total
             days[day] = dayEntry
             if day == today {
                 for (hour, tokens) in bucket.byHour ?? [:] {
                     hours[hour, default: Accumulator()].tokens += tokens
-                    if isClaude { hours[hour]?.claude += tokens }
+                    hours[hour]?.parts[agent, default: 0] += tokens
                 }
             }
 
@@ -104,7 +104,7 @@ func buildSnapshot(_ contributions: [FileContribution], range: StatsRange,
             var project = projects[contribution.cwd] ?? Accumulator()
             project.tokens += projectTokens
             project.cost += projectCost
-            if isClaude { project.claude += projectTokens }
+            project.parts[agent, default: 0] += projectTokens
             if isSession { project.count += 1 }
             projects[contribution.cwd] = project
         }
@@ -117,7 +117,7 @@ func buildSnapshot(_ contributions: [FileContribution], range: StatsRange,
     func ranked(_ source: [String: Accumulator], label: (String) -> String) -> [RankedEntry] {
         source.map { key, value in
             RankedEntry(key: key, label: label(key), tokens: value.tokens, cost: value.cost, count: value.count,
-                        claude: value.claude)
+                        parts: value.parts)
         }.sorted { a, b in
             let left = byCost ? a.cost : Double(a.tokens)
             let right = byCost ? b.cost : Double(b.tokens)
@@ -140,13 +140,13 @@ func buildSnapshot(_ contributions: [FileContribution], range: StatsRange,
     // A tool has no tokens of its own: its uses rank it.
     snapshot.tools = ranked(tools) { toolNames[$0] ?? $0 }.sorted { $0.count == $1.count ? $0.key < $1.key : $0.count > $1.count }
     snapshot.languages = languages
-        .map { LanguageEntry(name: $0.key, lines: $0.value.count, claude: $0.value.claude) }
+        .map { LanguageEntry(name: $0.key, lines: $0.value.count, parts: $0.value.parts) }
         .sorted { $0.lines == $1.lines ? $0.name < $1.name : $0.lines > $1.lines }
 
     snapshot.days = series(days, cutoff: cutoff, now: now)
     if snapshot.days.map(\.day) == [today] {
         snapshot.hours = (0..<24).map {
-            DayUsage(day: String(format: "%02d:00", $0), tokens: hours[$0]?.tokens ?? 0, cost: 0, claude: hours[$0]?.claude ?? 0)
+            DayUsage(day: String(format: "%02d:00", $0), tokens: hours[$0]?.tokens ?? 0, cost: 0, parts: hours[$0]?.parts ?? [:])
         }
     }
     return snapshot
@@ -179,7 +179,7 @@ private func series(_ days: [String: Accumulator], cutoff: String?, now: Date) -
     while cursor <= end {
         let key = DayKey.key(cursor)
         let entry = days[key] ?? Accumulator()
-        result.append(DayUsage(day: key, tokens: entry.tokens, cost: entry.cost, claude: entry.claude))
+        result.append(DayUsage(day: key, tokens: entry.tokens, cost: entry.cost, parts: entry.parts))
         guard let next = Calendar.current.date(byAdding: .day, value: 1, to: cursor) else { break }
         cursor = next
     }

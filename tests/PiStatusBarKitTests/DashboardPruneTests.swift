@@ -98,8 +98,7 @@ final class DashboardPruneTests: XCTestCase {
         }
         let cache = DashboardCache(version: 4, timeZoneIdentifier: DayKey.formatter.timeZone.identifier,
                                    range: .all, savedAt: Date(), cursors: cursors,
-                                   contributions: contributions, archive: [:],
-                                   snapshot: DashboardSnapshot())
+                                   contributions: contributions, archive: [:])
         try? FileManager.default.createDirectory(atPath: home, withIntermediateDirectories: true)
         try? JSONEncoder().encode(cache).write(to: URL(fileURLWithPath: cachePath))
 
@@ -174,8 +173,7 @@ final class DashboardPruneTests: XCTestCase {
 
         let cache = DashboardCache(version: 4, timeZoneIdentifier: DayKey.formatter.timeZone.identifier,
                                    range: .all, savedAt: Date(), cursors: cursors,
-                                   contributions: contributions, archive: [:],
-                                   snapshot: DashboardSnapshot())
+                                   contributions: contributions, archive: [:])
         try? FileManager.default.createDirectory(atPath: home, withIntermediateDirectories: true)
         try? JSONEncoder().encode(cache).write(to: URL(fileURLWithPath: cachePath))
 

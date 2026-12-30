@@ -1,8 +1,8 @@
 import Cocoa
 import ServiceManagement
 
-// Claude Code beside Pi: which sessions are followed, the plan's limits, and the
-// moment one starts over.
+// Claude Code beside Pi: which sessions are followed, the plans' limits, and the
+// moment one starts over. Codex has its own file.
 extension StatusController {
     var followed: Set<SessionSource> { SessionRules.followed(installed: installed, hidden: hidden) }
     var unfollowed: Set<SessionSource> { hidden.subtracting(followed) }
@@ -32,7 +32,7 @@ extension StatusController {
         for id in removed { forget("claude-" + id) }
         for (id, s) in loaded { sessions[id] = s }
         let now = Date().timeIntervalSince1970
-        for (id, var s) in sessions where s.source != .pi {
+        for (id, var s) in sessions where s.source.agent == .claude {
             if s.claudeRestsSince != nil, let transcript = s.claudeID, let start = SessionRules.processStartTime(s.pid) {
                 s.show(claudeInBackground: claudeActivity.inBackground(transcript, processStart: start, now: now), now: now)
             }
@@ -47,28 +47,34 @@ extension StatusController {
         for s in Array(sessions.values) { forget(s.id) }
         fileMTimes = [:]
         claudeMTimes = [:]
+        codex.forget()
         reloadSessions()
         followAgents()
         if !(claudeHasRun && showLimits) { usage.forget() }
+        if !(codexHasRun && showLimits) { codex.forgetLimits() }
     }
 
     // The Dashboard counts what the session list follows.
     func followAgents() {
-        dashboard.setAgents(Set((followed.contains(.pi) || !claudeHasRun ? [.pi] : []) + (claudeHasRun ? [.claude] : [])))
+        let others: Set<Agent> = Set((claudeHasRun ? [.claude] : []) + (codexHasRun ? [.codex] : []))
+        dashboard.setAgents(followed.contains(.pi) || others.isEmpty ? others.union([.pi]) : others)
     }
 
     // MARK: limits
 
+    var limits: [PlanLimit] { usage.limits + codex.limits }
+
     func refreshLimits() {
         let now = Date().timeIntervalSince1970
         if claudeHasRun, showLimits { usage.tick(now: now, watched: notch.isOpen || panelIsOpen) }
-        notch.limits = usage.limits
+        if codexHasRun, showLimits { codex.tickLimits(now: now) }
+        notch.limits = limits
         notch.update = updates.state
         // The news waits for someone to see it: a reset is often at night.
         guard !resets.isEmpty, notch.ask == nil, notch.guide == nil, !panelIsOpen, userIsHere() else { return }
-        let (title, text) = ClaudeLimits.news(resets)
+        let (title, text) = PlanLimits.news(resets)
+        notch.tell(title: title, text: text, agent: resets[0].agent)
         resets = []
-        notch.tell(title: title, text: text)
         iconView.show(.done)
         notch.showLead(.done, badge: iconView.badge)
         // With the bot in the menu bar, only the sign says why.
@@ -86,11 +92,11 @@ extension StatusController {
         if let url = URL(string: "claude://code/main-window") { NSWorkspace.shared.open(url) }
     }
 
-    // The Claude app opens the session itself. For a terminal, the app its
-    // process runs in comes to the front.
-    // shortcut: not the exact tab, add it when Claude's file names the terminal's pane.
-    func focusClaude(_ s: Session) {
-        if let link = s.claudeLink, s.source == .claudeApp {
+    // The Claude or Codex app opens the session itself. For a terminal, the app
+    // its process runs in comes to the front.
+    // shortcut: not the exact tab, add it when their files name the terminal's pane.
+    func focusOther(_ s: Session) {
+        if let link = s.appLink, s.source.isApp {
             NSWorkspace.shared.open(link)
         } else if let app = Self.hostApp(of: s.pid) {
             NSWorkspace.shared.openApplication(at: app, configuration: .init())

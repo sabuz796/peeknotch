@@ -12,6 +12,8 @@ let sessionRootDir = (NSHomeDirectory() as NSString).appendingPathComponent(".pi
 let claudeSessionDir = (NSHomeDirectory() as NSString).appendingPathComponent(".claude/sessions")
 // Claude Code's transcripts. Read only, and only for the numbers and tool names in them.
 let claudeProjectDir = (NSHomeDirectory() as NSString).appendingPathComponent(".claude/projects")
+// Codex's folder: its session logs, read for numbers, names and times only.
+let codexDir = (NSHomeDirectory() as NSString).appendingPathComponent(".codex")
 let dashboardCachePath = (stateRootDir as NSString).appendingPathComponent("dashboard-cache.json")
 // Drop point when a click-to-focus command fails: the extension re-detects
 // its pane ids immediately, because a failed focus usually means a stale id.

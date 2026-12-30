@@ -4,12 +4,13 @@ Versions are tags on this repository. Only released versions are listed here, ne
 
 ## [Unreleased]
 
+- **Codex** joins Pi and Claude Code, from its CLI and its app: its sessions with their own logo and orb, the finished card with **Open Codex**, its limits (monthly on a free plan, 5-hour and weekly on a paid one) and its part of the Dashboard. Everything comes from the logs Codex keeps on your Mac; only numbers, names and times are taken from them, and there is no login.
 - Pi Status Bar is now called **PeekNotch**, because it follows Claude Code as well as Pi. Your settings and history carry over. Quit the old app before you update. Homebrew then replaces it; otherwise delete `Pi Status Bar.app` too.
 - Claude Code sessions, from the CLI and the Claude app, now show up next to Pi's, each with its logo, with your plan's 5-hour and weekly limits below them. When a limit resets, the notch bar says so and confetti falls. The app has no login of its own. Turn each part on or off in the ⋯ menu, where **Open at Login** is new too.
 - The Dashboard counts Claude Code too. Switch between **All**, **Claude** and **Pi**; All adds them up and shows each one's part. Only numbers and names are taken from Claude's session files, never what was said, and your totals stay when Claude clears old files away.
 - PeekNotch now updates itself. It checks once a day, and a small arrow next to the bot says when there is a new version. Click **Update** below your sessions, then **Install and Relaunch**. Nothing is downloaded before you click. **Check for Updates…** is in the ⋯ menu under **Help**, where you can turn the daily check off. This version is the last one you install by hand.
 - The panel has its full colours as soon as it opens. On macOS 27 it was pale, with blank white buttons, until you clicked in it. Its background is now solid instead of see-through on macOS 26 and later.
-- Opening PeekNotch without Pi or Claude Code now shows a welcome card that says where to get them; before, the app quit without a word. With one of them installed and no session running, a short **Ready** card says what to start.
+- Opening PeekNotch without Pi, Claude Code or Codex now shows a welcome card that says where to get them; before, the app quit without a word. With one of them installed and no session running, a short **Ready** card says what to start.
 - An open session shows up right away, before your first prompt in it. Pi or Claude Code open but not yet used was left out of the list.
 - A long list of sessions stays short: what works or waits for you always shows, idle ones fill it up to three rows, and the rest is one click away behind a line like **3 more idle**. An idle session says for how long, like **Idle · 2h**.
 - **Sessions** in the ⋯ menu shows what is installed, each with its logo. What is not is grey, and the last one that is on stays on: with only Claude Code, you could turn off everything and the app quit.
@@ -25,9 +26,9 @@ Versions are tags on this repository. Only released versions are listed here, ne
 - When a turn finishes, the notch bar opens by itself for 30 seconds with only that session and the start of Pi's reply. **Open Terminal** takes you back to Pi, **Open Claude** to Claude Code.
 - The bot is now in one place at a time. It starts in the notch bar; choose **Bot > In the Menu Bar** in the ⋯ menu to have it back in the menu bar, with its text and timer, and no notch bar.
 - Pi now asks before it runs a risky command: a recursive `rm`, `sudo`, or `chmod`/`chown` with `777`. The question appears in the terminal and in the notch bar with the full command. Answer in either place and the other one closes. Where Pi has no terminal to ask in, such as `pi -p` or a background subagent, these commands are blocked. This stays on when the notch bar is off.
-- The ⋯ menu is much shorter: each part has its own submenu (**Bot**, **Sessions**, **Claude Limits**, **Touch Bar**, **Sounds**, **Help**), and every setting is still there.
+- The ⋯ menu is much shorter: each part has its own submenu (**Bot**, **Sessions**, **Limits**, **Touch Bar**, **Sounds**, **Help**), and every setting is still there.
 - **Hide When Idle** is now called **Hide After 5 Minutes**, under **Bot**. Turn it off to keep the bot there for as long as Pi is open. Your earlier choice is kept. In the notch bar the hidden bot is still there for the mouse: rest it at the top centre and your sessions open as before.
-- The Dashboard shows a logo next to each model, by the family in its name: Claude, DeepSeek, GLM, MiniMax, MiMo, Nemotron, Kimi, Gemini, Qwen, Mistral, Muse and Llama. Other models get a small chip.
+- The Dashboard shows a logo next to each model, by the family in its name: Claude, DeepSeek, GLM, MiniMax, MiMo, Nemotron, Kimi, Gemini, Qwen, Mistral, Muse, Llama and GPT. Other models get a small chip.
 - The bot has five new moves. It thinks while Pi works, leans in for a closer look while Pi waits for you, sometimes does a spinning jump when a turn finishes, and stretches or dozes off when idle.
 
 ## [0.1.1]

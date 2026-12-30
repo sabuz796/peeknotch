@@ -283,17 +283,17 @@ final class SessionRulesTests: XCTestCase {
     }
 
     func testAnIdleBotHidesInTheNotchAndQuitsInTheMenuBar() {
-        func presence(_ open: Bool, _ idle: Bool, _ inNotch: Bool, claude: Bool = false) -> SessionRules.Presence {
-            SessionRules.presence(open: open, idle: idle, inNotch: inNotch, followsClaude: claude)
+        func presence(_ open: Bool, _ idle: Bool, _ inNotch: Bool, others: Bool = false) -> SessionRules.Presence {
+            SessionRules.presence(open: open, idle: idle, inNotch: inNotch, followsOthers: others)
         }
         XCTAssertEqual(presence(true, false, true), .show)
         XCTAssertEqual(presence(true, false, false), .show)
         XCTAssertEqual(presence(true, true, true), .hide)
         XCTAssertEqual(presence(true, true, false), .quit)
         XCTAssertEqual(presence(false, false, true), .quit)
-        // Nothing starts the app again for Claude, so it waits.
-        XCTAssertEqual(presence(true, true, false, claude: true), .hide)
-        XCTAssertEqual(presence(false, true, true, claude: true), .hide)
-        XCTAssertEqual(presence(false, false, false, claude: true), .show)
+        // Nothing starts the app again for Claude or Codex, so it waits.
+        XCTAssertEqual(presence(true, true, false, others: true), .hide)
+        XCTAssertEqual(presence(false, true, true, others: true), .hide)
+        XCTAssertEqual(presence(false, false, false, others: true), .show)
     }
 }

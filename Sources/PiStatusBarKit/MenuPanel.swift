@@ -353,7 +353,7 @@ final class SessionListView: NSStackView {
         }
         [mark, name, activity, elapsed].forEach(row.addSubview)
         var nameStart = name.leadingAnchor.constraint(equalTo: mark.trailingAnchor, constant: 10)
-        if let image = (s.claude ? LanguageMarks.mark(forModel: "claude") : LanguageMarks.pi)?.image {
+        if let image = LanguageMarks.mark(of: s.agent)?.image {
             let logo = NSImageView(image: image)
             logo.translatesAutoresizingMaskIntoConstraints = false
             row.addSubview(logo)
@@ -427,9 +427,9 @@ final class MenuPanelViewController: NSViewController {
     // bot is SessionReading.botState of the session's effective state; activity
     // is the reading's one-line text; focusHint is the row's tooltip, empty
     // when the session has no terminal to focus; badge is the red ! or green tick;
-    // orb is the row's mark; claude puts Claude's logo before the name, not Pi's.
+    // orb is the row's mark; agent picks the logo before the name.
     typealias SessionRow = (bot: BotState, name: String, activity: String, elapsed: String, id: String,
-                            focusHint: String, badge: BotBadge?, orb: Look, claude: Bool)
+                            focusHint: String, badge: BotBadge?, orb: Look, agent: Agent)
 
     struct TouchBarSettings {
         var on: Bool
@@ -461,7 +461,7 @@ final class MenuPanelViewController: NSViewController {
     // Data and actions come from StatusController; the panel owns no state,
     // so every rebuild reads current truth.
     var rows: () -> [SessionRow] = { [] }
-    var limits: () -> [ClaudeLimit] = { [] }
+    var limits: () -> [PlanLimit] = { [] }
     var settings: () -> Settings = { .off }
     var guideClicked: (Guide.Button) -> Void = { _ in }
     var updateLine: () -> UpdateState.Line? = { nil }
@@ -480,7 +480,7 @@ final class MenuPanelViewController: NSViewController {
     private var statsTimer: Timer?
     private let sessionBox = SessionListBox()
     private var sessionList: SessionListView { sessionBox.list }
-    private let limitsView = ClaudeLimitsView()
+    private let limitsView = LimitsView()
     private let updateView = UpdateLineView()
     var sessionViews: [String: SessionListView.RowViews] { sessionList.sessionViews }
     var sessionOrder: [String] { sessionList.sessionOrder }
@@ -658,18 +658,16 @@ final class MenuPanelViewController: NSViewController {
 
         func source(_ source: SessionSource) -> NSMenuItem {
             let on = s.followed.contains(source), last = s.followed == [source], missing = !s.installed.contains(source)
-            let logo = source == .pi ? LanguageMarks.pi : LanguageMarks.mark(forModel: "claude")
-            let i = icon(logo?.sized(14), toggle(source.title, source.rawValue, on, enabled: !last && !missing))
+            let i = icon(LanguageMarks.mark(of: source.agent)?.sized(14), toggle(source.title, source.rawValue, on, enabled: !last && !missing))
             guard last || missing else { return i }
             let why = missing ? "Not Installed" : "Only One On"
             i.toolTip = missing ? "You can turn it on once it is installed." : "It stays on, or PeekNotch would have nothing to show."
             if #available(macOS 14.0, *) { i.badge = NSMenuItemBadge(string: why) } else { i.title += " (\(why))" }
             return i
         }
-        let claude = !s.followed.isDisjoint(with: [.claudeCLI, .claudeApp])
-        let limits = sub("Claude Limits", "gauge", [toggle("Show Limits", "claudeLimits", s.limits),
+        let limits = sub("Limits", "gauge", [toggle("Show Limits", "claudeLimits", s.limits),
                                                     toggle("Confetti at Reset", "confetti", s.confetti, enabled: s.limits)])
-        limits.isEnabled = claude
+        limits.isEnabled = !s.followed.isSubset(of: [.pi]) // Pi has no plan of its own
 
         var all = [sub("Bot", "face.smiling", bot),
                    sub("Sessions", "list.bullet", SessionSource.allCases.map(source)),
@@ -713,10 +711,10 @@ final class MenuPanelViewController: NSViewController {
         nowView.arrangedSubviews.forEach { $0.removeFromSuperview() }
         let sessions = rows()
         sessionList.rebuild(sessions)
-        // The rest of the panel, with both limits, needs about 240 points.
-        sessionBox.fit(((view.window?.screen ?? NSScreen.main)?.visibleFrame.height ?? .infinity) - 240)
-        addToNow(sessions.isEmpty ? emptyState() : sessionBox)
         let limits = limits()
+        // The rest of the panel needs about 178 points, and 31 for each limit.
+        sessionBox.fit(((view.window?.screen ?? NSScreen.main)?.visibleFrame.height ?? .infinity) - 178 - 31 * CGFloat(limits.count))
+        addToNow(sessions.isEmpty ? emptyState() : sessionBox)
         if !limits.isEmpty {
             limitsView.show(limits)
             addToNow(limitsView)
@@ -737,7 +735,7 @@ final class MenuPanelViewController: NSViewController {
     func refreshSessions(_ sessions: [SessionRow]) {
         guard isViewLoaded, !nowView.isHidden else { return }
         // A session that starts or ends, or a new order, needs a rebuild.
-        // So does the first answer about Claude's limits.
+        // So does the first answer about the limits.
         let limits = limits()
         limitsView.show(limits)
         let line = updateLine()
@@ -759,7 +757,7 @@ final class MenuPanelViewController: NSViewController {
         hint.preferredMaxLayoutWidth = 280
         hint.translatesAutoresizingMaskIntoConstraints = false
         let buttons = GuideButtons()
-        buttons.show(guide.isWelcome ? guide.buttons : [])
+        buttons.show(guide.isWelcome ? guide.buttons.filter { $0 != .quit } : []) // it is in the ⋯ menu, and four do not fit
         buttons.clicked = { [weak self] in self?.guideClicked($0) }
         buttons.translatesAutoresizingMaskIntoConstraints = false
         [mark, title, hint, buttons].forEach(holder.addSubview)
@@ -788,7 +786,7 @@ final class MenuPanelViewController: NSViewController {
         let left = panelLabel("Today " + Format.tokens(s.today.total) + " tokens",
                               font: .monospacedDigitSystemFont(ofSize: 12, weight: .regular),
                               color: .secondaryLabelColor)
-        let right = panelLabel(s.todayCost.total <= 0 ? "" : s.agents.contains(.claude) ? "Pi " + cost : cost,
+        let right = panelLabel(s.todayCost.total <= 0 ? "" : s.agents == [.pi] ? cost : "Pi " + cost,
                                font: .monospacedDigitSystemFont(ofSize: 12, weight: .regular),
                                color: .secondaryLabelColor)
         [line, left, right].forEach(holder.addSubview)

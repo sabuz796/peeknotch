@@ -6,7 +6,13 @@ enum Palette {
     static let emptyTick = NSColor(white: 1, alpha: 0.22)
 
     // A colour always means the same agent, alone or together.
-    static func fill(_ agent: Agent) -> NSColor { agent == .claude ? .claude : .pi }
+    static func fill(_ agent: Agent) -> NSColor {
+        switch agent {
+        case .claude: .claude
+        case .pi: .pi
+        case .codex: .codex
+        }
+    }
     // Behind a row's text, so faint enough to read it.
     static func rowFill(_ agent: Agent) -> NSColor { fill(agent).withAlphaComponent(0.42) }
 }
@@ -23,18 +29,28 @@ enum Format {
         return String(n)
     }
 
-    // Claude's part of a length and then Pi's, with a gap between them. A part
-    // that exists is never too thin to see.
-    static func parts(of length: CGFloat, claude: Double, total: Double, gap: CGFloat = 2) -> [(x: CGFloat, width: CGFloat)] {
-        guard total > 0, claude > 0 else { return [(0, 0), (0, length)] }
-        guard claude < total, length > gap + 4 else { return [(0, length), (0, 0)] }
-        let first = min(max(2, CGFloat(claude / total) * (length - gap)), length - gap - 2)
-        return [(0, first), (first + gap, length - gap - first)]
+    // Each agent's part of a length, in their order, with a gap between them. A
+    // part that exists is never too thin to see.
+    static func parts(of length: CGFloat, _ parts: [Agent: Int], gap: CGFloat = 2) -> [(x: CGFloat, width: CGFloat)] {
+        let shares = Agent.allCases.map { CGFloat(max(0, parts[$0] ?? 0)) }, count = CGFloat(shares.filter { $0 > 0 }.count)
+        // Pi's cost alone has no tokens to split it by.
+        let most = shares.max() ?? 0, first = (most > 0 ? shares.firstIndex(of: most) : Agent.allCases.firstIndex(of: .pi)) ?? 0
+        guard count > 1, length > gap * (count - 1) + 2 * count else { return shares.indices.map { (0, $0 == first ? length : 0) } }
+        let room = length - gap * (count - 1), total = shares.reduce(0, +)
+        var widths = shares.map { $0 > 0 ? max(2, $0 / total * room) : 0 }
+        widths[first] -= widths.reduce(0, +) - room // what the thin ones took
+        var x: CGFloat = 0
+        return widths.map { width in
+            guard width > 0 else { return (0, 0) }
+            defer { x += width + gap }
+            return (x, width)
+        }
     }
 
     // "Claude 3.9K\nPi 577", for a tooltip.
-    static func split(_ claude: Int, of total: Int, _ words: (Int) -> String) -> String {
-        "Claude \(words(claude))\nPi \(words(total - claude))"
+    static func split(_ parts: [Agent: Int], _ words: (Int) -> String) -> String {
+        let lines = Agent.allCases.compactMap { agent in parts[agent].flatMap { $0 > 0 ? "\(agent.label) \(words($0))" : nil } }
+        return lines.isEmpty ? words(0) : lines.joined(separator: "\n")
     }
 
     static func count(_ n: Int) -> String { countFormatter.string(from: NSNumber(value: n)) ?? String(n) }
@@ -117,17 +133,17 @@ struct RankedRow {
     var label: String
     var text: String
     var magnitude: Double
-    var claude: Double // the part of the magnitude that is Claude's
+    var parts: [Agent: Int]
     var split: String // both parts in words, or ""
     var mark: LanguageMarks.Mark?
     var symbol: String?
 
-    init(_ label: String, _ text: String, _ magnitude: Double, claude: Int = 0, split: String = "",
+    init(_ label: String, _ text: String, _ magnitude: Double, parts: [Agent: Int] = [:], split: String = "",
          mark: LanguageMarks.Mark? = nil, symbol: String? = nil) {
         self.label = label
         self.text = text
         self.magnitude = magnitude
-        self.claude = Double(claude)
+        self.parts = parts
         self.split = split
         self.mark = mark
         self.symbol = symbol
@@ -209,7 +225,7 @@ final class RankedRowView: NSView {
     override func layout() {
         super.layout()
         let width = fraction <= 0 ? 0 : max(4, fraction * bounds.width)
-        for (bar, part) in zip(bars, Format.parts(of: width, claude: row.claude, total: row.magnitude)) {
+        for (bar, part) in zip(bars, Format.parts(of: width, row.parts)) {
             bar.view.frame = NSRect(x: part.x, y: 0, width: part.width, height: bounds.height)
             bar.view.layer?.cornerRadius = min(6, part.width / 2)
         }
@@ -220,7 +236,7 @@ final class RankedRowView: NSView {
 // shows that agent alone.
 final class SplitView: NSView {
     var picked: (Agent) -> Void = { _ in }
-    private var claude = 0, total = 0
+    private var parts: [Agent: Int] = [:]
     private let buttons = Agent.allCases.map { _ in NSButton(title: "", target: nil, action: nil) }
 
     init() {
@@ -241,14 +257,14 @@ final class SplitView: NSView {
     }
     required init?(coder: NSCoder) { fatalError("not supported") }
 
-    func show(claude: Int, total: Int) {
-        self.claude = claude
-        self.total = total
+    func show(_ parts: [Agent: Int], of agents: Set<Agent>) {
+        self.parts = parts
         for (agent, button) in zip(Agent.allCases, buttons) {
+            button.isHidden = !agents.contains(agent)
             let text = NSMutableAttributedString(string: "■ ", attributes: [.foregroundColor: Palette.fill(agent), .font: Format.caption])
             text.append(NSAttributedString(string: agent.label + " ", attributes: [
                 .foregroundColor: NSColor.secondaryLabelColor, .font: Format.text(.callout)]))
-            let tokens = Format.tokens(agent == .claude ? claude : total - claude)
+            let tokens = Format.tokens(parts[agent] ?? 0)
             text.append(NSAttributedString(string: tokens, attributes: [
                 .foregroundColor: NSColor.labelColor, .font: Format.mono(.callout, weight: .medium)]))
             button.attributedTitle = text
@@ -262,9 +278,8 @@ final class SplitView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard total > 0 else { return }
-        for (agent, part) in zip(Agent.allCases, Format.parts(of: bounds.width, claude: Double(claude), total: Double(total)))
-        where part.width > 0 {
+        guard parts.values.contains(where: { $0 > 0 }) else { return }
+        for (agent, part) in zip(Agent.allCases, Format.parts(of: bounds.width, parts)) where part.width > 0 {
             Palette.fill(agent).setFill()
             NSBezierPath(roundedRect: NSRect(x: part.x, y: bounds.height - 6, width: part.width, height: 6),
                          xRadius: min(3, part.width / 2), yRadius: 3).fill()

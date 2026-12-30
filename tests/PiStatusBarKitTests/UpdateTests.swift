@@ -93,7 +93,7 @@ final class UpdateTests: XCTestCase {
         defer { bar.setOn(false) }
         var clicks: [Guide.Button] = []
         bar.guideClicked = { clicks.append($0) }
-        let rows: [MenuPanelViewController.SessionRow] = [(.idle, "a", "Idle", "", "a", "", nil, .idle, true)]
+        let rows: [MenuPanelViewController.SessionRow] = [(.idle, "a", "Idle", "", "a", "", nil, .idle, .claude)]
         func look() -> [Bool] { [!bar.view.arrow.isHidden, !bar.view.updateLine.isHidden, bar.isOpen] }
         bar.update(rows: rows, asks: [])
         XCTAssertEqual(look(), [false, false, false])

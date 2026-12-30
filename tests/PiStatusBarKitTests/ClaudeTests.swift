@@ -40,7 +40,7 @@ final class ClaudeTests: XCTestCase {
         func link(_ id: Any) -> String? {
             var f = file("idle", entrypoint: "claude-desktop")
             f["hostSessionId"] = id
-            return Session(claude: f, id: "1")?.claudeLink?.absoluteString
+            return Session(claude: f, id: "1")?.appLink?.absoluteString
         }
         XCTAssertEqual(link("local_0a1b-2c"), "claude://code/continue?session=local_0a1b-2c")
         XCTAssertEqual(link("local_x&folder=/"), "claude://code/main-window")
@@ -239,7 +239,7 @@ final class ClaudeTests: XCTestCase {
         let cli = try XCTUnwrap(Session(claude: file("waiting"), id: "1")), app = try XCTUnwrap(Session(claude: file("idle", entrypoint: "claude-desktop"), id: "2"))
         let rows = StatusController.panelRows([app, cli], now: now + 1)
         XCTAssertEqual(rows.map(\.activity), ["Claude CLI · my-shop · Awaiting input", "Claude app · my-shop · Idle · just now"])
-        XCTAssertEqual(rows.map(\.claude), [true, true])
+        XCTAssertEqual(rows.map(\.agent), [.claude, .claude])
         XCTAssertEqual(rows.map(\.focusHint), ["Bring its terminal to the front", "Open this session in Claude"])
     }
 
@@ -250,42 +250,42 @@ final class ClaudeTests: XCTestCase {
     }
 
     func testTheReportGivesBothLimits() {
-        XCTAssertEqual(ClaudeLimits.parse(answer(#"""
+        XCTAssertEqual(PlanLimits.parse(answer(#"""
         [{"kind":"session","percent":11,"resets_at":"2026-12-27T01:40:00+00:00"},{"kind":"weekly_all","percent":135.5,"resets_at":null},{"kind":"weekly_scoped","percent":3},{"kind":"session"}]
-        """#)), [ClaudeLimit(kind: .session, percent: 11, resetsAt: 1_798_335_600), ClaudeLimit(kind: .weekly, percent: 100, resetsAt: nil)])
-        XCTAssertNil(ClaudeLimits.parse(answer("null")), "no plan")
-        XCTAssertNil(ClaudeLimits.parse(Data("{}".utf8)))
+        """#)), [PlanLimit(kind: .session, percent: 11, resetsAt: 1_798_335_600), PlanLimit(kind: .weekly, percent: 100, resetsAt: nil)])
+        XCTAssertNil(PlanLimits.parse(answer("null")), "no plan")
+        XCTAssertNil(PlanLimits.parse(Data("{}".utf8)))
     }
 
     func testAResetIsATimePassedAndANewOneSet() {
-        func five(_ at: Double?) -> [ClaudeLimit] { [ClaudeLimit(kind: .session, percent: 40, resetsAt: at)] }
-        XCTAssertEqual(ClaudeLimits.resets(from: five(now - 5), to: five(now + 18000), now: now), [.session])
-        XCTAssertEqual(ClaudeLimits.resets(from: five(now - 5), to: five(nil), now: now), [.session])
-        XCTAssertEqual(ClaudeLimits.resets(from: five(now + 30), to: five(now + 18000), now: now), [.session], "passed while asking")
-        XCTAssertEqual(ClaudeLimits.resets(from: five(now - 5), to: five(now - 5), now: now), [], "Claude has not moved on yet")
-        XCTAssertEqual(ClaudeLimits.resets(from: five(now + 900), to: five(now + 905), now: now), [], "not due")
-        XCTAssertEqual(ClaudeLimits.resets(from: [], to: five(now), now: now), [], "the first answer")
+        func five(_ at: Double?) -> [PlanLimit] { [PlanLimit(kind: .session, percent: 40, resetsAt: at)] }
+        XCTAssertEqual(PlanLimits.resets(from: five(now - 5), to: five(now + 18000), now: now), [.session])
+        XCTAssertEqual(PlanLimits.resets(from: five(now - 5), to: five(nil), now: now), [.session])
+        XCTAssertEqual(PlanLimits.resets(from: five(now + 30), to: five(now + 18000), now: now), [.session], "passed while asking")
+        XCTAssertEqual(PlanLimits.resets(from: five(now - 5), to: five(now - 5), now: now), [], "Claude has not moved on yet")
+        XCTAssertEqual(PlanLimits.resets(from: five(now + 900), to: five(now + 905), now: now), [], "not due")
+        XCTAssertEqual(PlanLimits.resets(from: [], to: five(now), now: now), [], "the first answer")
     }
 
     func testTheWordsForALimit() {
         let utc = TimeZone(identifier: "UTC")!, us = Locale(identifier: "en_US")
         func text(_ at: Double?) -> String {
-            ClaudeLimits.resetText(at, now: now, timeZone: utc, locale: us).replacingOccurrences(of: "\u{202F}", with: " ")
+            PlanLimits.resetText(at, now: now, timeZone: utc, locale: us).replacingOccurrences(of: "\u{202F}", with: " ")
         }
         XCTAssertEqual(text(now + 3600), "Resets 11:13 PM")
         XCTAssertEqual(text(now + 7200), "Resets Wed 12:13 AM", "tomorrow")
         XCTAssertEqual(text(now + 3 * 86400), "Resets Fri 10:13 PM")
         XCTAssertEqual(text(now - 1), "Resetting…")
         XCTAssertEqual(text(nil), "")
-        XCTAssertEqual([30, 3600, 7500, 97200].map(ClaudeLimits.countdown), ["1m", "1h 0m", "2h 5m", "1d 3h"])
-        let full = [ClaudeLimit(kind: .session, percent: 100, resetsAt: now + 60), ClaudeLimit(kind: .weekly, percent: 99, resetsAt: now + 900)]
-        XCTAssertEqual(ClaudeLimits.backAt(full, now: now), now + 60)
-        XCTAssertNil(ClaudeLimits.backAt(full, now: now + 61))
+        XCTAssertEqual([30, 3600, 7500, 97200].map(PlanLimits.countdown), ["1m", "1h 0m", "2h 5m", "1d 3h"])
+        let full = [PlanLimit(kind: .session, percent: 100, resetsAt: now + 60), PlanLimit(kind: .weekly, percent: 99, resetsAt: now + 900)]
+        XCTAssertEqual(PlanLimits.backAt(full, now: now), now + 60)
+        XCTAssertNil(PlanLimits.backAt(full, now: now + 61))
     }
 
     func testAResetIsToldOnceAndTheLastAnswerIsKept() {
         let usage = ClaudeUsage()
-        var asked = 0, told: [[ClaudeLimit.Kind]] = [], reply: Data?
+        var asked = 0, told: [[PlanLimit.Kind]] = [], reply: Data?
         usage.ask = { asked += 1; $0(reply) }
         usage.wasReset = { told.append($0) }
         let start = 1_798_335_600.0 // 01:40
@@ -382,13 +382,13 @@ final class ClaudeTests: XCTestCase {
         bar.mouse = { NSPoint(x: bar.view.window!.frame.midX, y: bar.view.window!.frame.midY) }
         bar.setHovered(true)
         XCTAssertTrue(bar.view.limits.isHidden, "nothing known")
-        bar.limits = [ClaudeLimit(kind: .session, percent: 11, resetsAt: soon)]
+        bar.limits = [PlanLimit(kind: .session, percent: 11, resetsAt: soon)]
         bar.update(rows: [], asks: [])
         XCTAssertFalse(bar.view.limits.isHidden)
-        XCTAssertEqual(bar.view.limits.rows.map(\.isHidden), [false, true])
+        XCTAssertEqual(bar.view.limits.rows.map(\.isHidden), [false, true, true, true, true])
         XCTAssertEqual(bar.view.limits.rows[0].percent.stringValue, "11%")
         XCTAssertEqual(bar.view.count.stringValue, "")
-        bar.limits = [ClaudeLimit(kind: .session, percent: 100, resetsAt: soon)]
+        bar.limits = [PlanLimit(kind: .session, percent: 100, resetsAt: soon)]
         bar.update(rows: [], asks: [])
         XCTAssertEqual(bar.view.count.stringValue, "2h 5m")
     }
@@ -416,7 +416,7 @@ final class ClaudeTests: XCTestCase {
         let bar = bar()
         var went: [String] = []
         bar.focusRequested = { went.append($0) }
-        bar.update(rows: [(.idle, "Dark mode", "Claude CLI", "", "claude-1", "Bring its terminal to the front", nil, .idle, true)], asks: [])
+        bar.update(rows: [(.idle, "Dark mode", "Claude CLI", "", "claude-1", "Bring its terminal to the front", nil, .idle, .claude)], asks: [])
         XCTAssertEqual(bar.view.list.sessionViews["claude-1"]?.row.toolTip, "Bring its terminal to the front")
         bar.view.list.sessionViews["claude-1"]?.row.activate?()
         XCTAssertEqual(went, ["claude-1"])

@@ -53,12 +53,14 @@ enum LanguageMarks {
     private static let modelFamilies: [(name: String, asset: String)] = [
         ("claude", "claude"), ("deepseek", "deepseek"), ("glm", "zdotai"), ("minimax", "minimax"),
         ("mimo", "xiaomi"), ("nemotron", "nvidia"), ("kimi", "kimi"), ("gemini", "googlegemini"),
-        ("qwen", "qwen"), ("mistral", "mistralai"), ("muse", "meta"), ("llama", "meta"),
+        ("qwen", "qwen"), ("mistral", "mistralai"), ("muse", "meta"), ("llama", "meta"), ("gpt", "codex"), ("codex", "codex"),
     ]
     static let modelSymbol = "cpu"
 
     // Pi's own logo, not a model's: three colours, so never tinted.
     static var pi: Mark? { load("models/pi") }
+
+    static func mark(of agent: Agent) -> Mark? { agent == .pi ? pi : load("models/" + agent.rawValue) }
 
     private static var loadCache: [String: Mark] = [:]
     private static var tintCache: [String: NSImage] = [:]

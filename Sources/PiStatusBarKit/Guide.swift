@@ -1,11 +1,11 @@
 import Cocoa
 
-// What to tell someone with no session: to install Pi or Claude Code, or to
+// What to tell someone with no session: to install Pi, Claude Code or Codex, or to
 // start the one they have. Without it the app would only leave again. An update
 // uses the same card.
 struct Guide: Equatable {
     enum Button: String {
-        case getPi = "Get Pi", getClaude = "Get Claude Code", quit = "Quit", login = "Open at Login", ok = "OK"
+        case getPi = "Get Pi", getClaude = "Get Claude", getCodex = "Get Codex", quit = "Quit", login = "Open at Login", ok = "OK"
         case update = "Update", install = "Install and Relaunch", relaunch = "Relaunch", later = "Later", cancel = "Cancel", retry = "Try Again"
     }
     let title: String, text: String, buttons: [Button]
@@ -17,8 +17,8 @@ struct Guide: Equatable {
 extension Guide {
     init(followed: Set<SessionSource>) {
         guard !followed.isEmpty else {
-            self.init(title: "Welcome to PeekNotch", text: "I show your Pi and Claude Code sessions up here. Install one of them to begin.",
-                      buttons: [.getPi, .getClaude, .quit])
+            self.init(title: "Welcome to PeekNotch", text: "I show your Pi, Claude Code and Codex sessions up here. Install one of them to begin.",
+                      buttons: [.getPi, .getClaude, .getCodex, .quit])
             return
         }
         let what: String
@@ -26,11 +26,13 @@ extension Guide {
         case [.pi]: what = "Start Pi in your terminal"
         case [.claudeCLI]: what = "Start Claude Code in your terminal"
         case [.claudeApp]: what = "Start a Code session in the Claude app"
+        case [.codexCLI]: what = "Start Codex in your terminal"
+        case [.codexApp]: what = "Start a task in the Codex app"
         default:
-            let names = SessionSource.allCases.filter(followed.contains).map { $0 == .claudeApp ? "the Claude app" : $0.title }
+            let names = SessionSource.allCases.filter(followed.contains).map { $0.isApp ? "the \($0.agent.label) app" : $0.title }
             what = "Start " + names.dropLast().joined(separator: ", ") + " or " + names[names.count - 1]
         }
-        // Pi starts this app by itself, Claude does not.
+        // Pi starts this app by itself, the others do not.
         self.init(title: "Ready", text: what + " and I’ll appear.", buttons: followed == [.pi] ? [.ok] : [.login, .ok], stays: false)
     }
 }
@@ -59,12 +61,14 @@ extension StatusController {
     // What is on this Mac: the program itself, or what it leaves once it has run.
     // Not ~/.pi, which this app makes too.
     static func findInstalled(home: String = NSHomeDirectory(), folders: [String]? = nil,
-                              claudeApp: Bool = NSWorkspace.shared.urlForApplication(withBundleIdentifier: claudeAppID) != nil) -> Set<SessionSource> {
+                              claudeApp: Bool = NSWorkspace.shared.urlForApplication(withBundleIdentifier: claudeAppID) != nil,
+                              codexApp: Bool = NSWorkspace.shared.urlForApplication(withBundleIdentifier: codexAppID) != nil) -> Set<SessionSource> {
         let files = FileManager.default, folders = folders ?? ClaudeUsage.folders(home: home)
         func has(_ program: String) -> Bool { folders.contains { files.isExecutableFile(atPath: $0 + "/" + program) } }
-        var found: Set<SessionSource> = claudeApp ? [.claudeApp] : []
+        var found: Set<SessionSource> = Set((claudeApp ? [.claudeApp] : []) + (codexApp ? [.codexApp] : []))
         if has("pi") || files.fileExists(atPath: home + "/.pi/agent/sessions") { found.insert(.pi) }
         if has("claude") || (!claudeApp && files.fileExists(atPath: home + "/.claude/sessions")) { found.insert(.claudeCLI) }
+        if has("codex") || (!codexApp && files.fileExists(atPath: home + "/.codex/sessions")) { found.insert(.codexCLI) }
         return found
     }
 
@@ -107,6 +111,7 @@ extension StatusController {
         switch button {
         case .getPi: open("https://pi.dev")
         case .getClaude: open("https://claude.com/product/claude-code")
+        case .getCodex: open("https://openai.com/codex/")
         case .quit: quit()
         case .login: if !opensAtLogin { toggleOpenAtLogin() }
         default: updates.click(button)

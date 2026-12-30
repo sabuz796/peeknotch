@@ -39,15 +39,15 @@ final class NotchView: NSView {
     }()
 
     var hoverChanged: (Bool) -> Void = { _ in }
-    let limits = ClaudeLimitsView()
-    let news = NSStackView() // a Claude limit started over, or how to begin
+    let limits = LimitsView()
+    let news = NSStackView() // a limit started over, or how to begin
     let guideButtons = GuideButtons()
     let progress = ProgressBar()
     let updateLine = UpdateLineView() // below the sessions
     let arrow = NSImageView() // an update waits
     private let ear = NSStackView()
     private var hasUpdate = false, hasArrow = false
-    let openClaude = NotchButton("Open Claude", fill: .white, text: .black)
+    let openAgent = NotchButton("", fill: .white, text: .black)
     let dismiss = NotchButton("OK", fill: NSColor(white: 0.2, alpha: 1), text: .white)
     private(set) var countsDown = false
 
@@ -195,7 +195,7 @@ final class NotchView: NSView {
         (animated ? countTrailing.animator() : countTrailing).constant = capsule ? -22 : -12
     }
 
-    func show(_ limits: [ClaudeLimit], now: Double) {
+    func show(_ limits: [PlanLimit], now: Double) {
         hasLimits = !limits.isEmpty
         self.limits.show(limits, now: now)
     }
@@ -205,16 +205,16 @@ final class NotchView: NSView {
         if let line = update.line { updateLine.show(line) }
     }
 
-    func show(_ rows: [MenuPanelViewController.SessionRow], claudeBackAt: Double? = nil, now: Double = 0) {
+    func show(_ rows: [MenuPanelViewController.SessionRow], back: (agent: Agent, at: Double)? = nil, now: Double = 0) {
         if !list.update(rows) { list.rebuild(rows) }
         let working = rows.filter { $0.bot == .working }.count
         let waiting = rows.contains { $0.bot == .waiting }
-        // While Claude's limit is used up, when it works again says more than the count.
-        let back = waiting ? nil : claudeBackAt.map { ClaudeLimits.countdown($0 - now) }
+        // While the limit is used up, when it works again says more than the count.
+        let back = waiting ? nil : back, time = back.map { PlanLimits.countdown($0.at - now) }
         countsDown = back != nil
-        count.stringValue = back ?? (waiting ? "!" : working > 0 ? String(working) : "")
-        count.textColor = back != nil ? .claude : waiting ? .systemRed : .systemBlue
-        count.setAccessibilityLabel(back.map { "Claude is back in " + $0 }
+        count.stringValue = time ?? (waiting ? "!" : working > 0 ? String(working) : "")
+        count.textColor = back.map { Palette.fill($0.agent) } ?? (waiting ? .systemRed : .systemBlue)
+        count.setAccessibilityLabel(back.map { "\($0.agent.label) is back in " + (time ?? "") }
             ?? (waiting ? "A session is waiting for you" : "\(working) working"))
     }
 
@@ -321,14 +321,15 @@ final class NotchView: NSView {
     @objc private func showDashboard() { dashboardClicked() }
     @objc private func showSettings() { settingsClicked() }
 
-    // MARK: a Claude limit started over
+    // MARK: a limit started over
 
-    func showNews(title: String, text: String) {
+    func showNews(title: String, text: String, agent: Agent) {
         newsTitle.stringValue = title
         newsText.stringValue = text
         (newsButtons.isHidden, guideButtons.isHidden, progress.isHidden) = (false, true, true)
         newsText.isHidden = text.isEmpty
-        openClaude.isHidden = NSWorkspace.shared.urlForApplication(withBundleIdentifier: claudeAppID) == nil
+        openAgent.label = "Open " + agent.label
+        openAgent.isHidden = NSWorkspace.shared.urlForApplication(withBundleIdentifier: agent == .codex ? codexAppID : claudeAppID) == nil
     }
 
     func show(guide: Guide) {
@@ -348,18 +349,18 @@ final class NotchView: NSView {
         newsText.textColor = .secondaryLabelColor
         newsText.isSelectable = false
         newsText.preferredMaxLayoutWidth = Self.inner
-        [openClaude, dismiss].forEach(newsButtons.addArrangedSubview)
+        [openAgent, dismiss].forEach(newsButtons.addArrangedSubview)
         newsButtons.spacing = 8
         for v in [newsTitle, newsText, progress, newsButtons, guideButtons] as [NSView] { news.addArrangedSubview(v) }
         news.setCustomSpacing(12, after: progress)
         progress.widthAnchor.constraint(equalTo: news.widthAnchor).isActive = true
         news.setCustomSpacing(12, after: newsText)
-        for b in [openClaude, dismiss] {
+        for b in [openAgent, dismiss] {
             b.target = self
             b.action = #selector(closeNews(_:))
         }
     }
-    @objc private func closeNews(_ sender: NSButton) { newsClicked(sender === openClaude) }
+    @objc private func closeNews(_ sender: NSButton) { newsClicked(sender === openAgent) }
 
     // MARK: the question
 

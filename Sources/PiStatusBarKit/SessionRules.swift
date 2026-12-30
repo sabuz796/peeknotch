@@ -63,7 +63,7 @@ struct Session {
     var ts: Double
     var eff: String = "" // the derived state, set by the app
     var source = SessionSource.pi
-    var claudeLink: URL? // opens it in the Claude app
+    var appLink: URL? // opens it in its app
     var claudeID: String? // names its transcript
     var claudeRestsSince: Double? // when its last turn ended
     var isWorking: Bool { state == "thinking" || state == "tool" }
@@ -200,12 +200,12 @@ enum SessionRules {
 
     // In the notch bar an idle bot only hides, so the mouse can still find it.
     // The menu bar has nothing to find: there the app quits, and the extension
-    // relaunches it on the next run or prompt. Nothing relaunches it for
-    // Claude, so while it follows Claude it stays and only hides.
+    // relaunches it on the next run or prompt. Nothing relaunches it for Claude
+    // or Codex, so while it follows one of them it stays and only hides.
     enum Presence { case show, hide, quit }
-    static func presence(open: Bool, idle: Bool, inNotch: Bool, followsClaude: Bool) -> Presence {
-        if !open && !followsClaude { return .quit }
-        return !idle ? .show : inNotch || followsClaude ? .hide : .quit
+    static func presence(open: Bool, idle: Bool, inNotch: Bool, followsOthers: Bool) -> Presence {
+        if !open && !followsOthers { return .quit }
+        return !idle ? .show : inNotch || followsOthers ? .hide : .quit
     }
 
     // Kernel start times and the extension's whole-second timestamp can differ

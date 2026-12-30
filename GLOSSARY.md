@@ -37,15 +37,15 @@ The black bar at the top centre of the screen, around the notch or in its place.
 _Avoid_: island, overlay, popup
 
 **Card**:
-One session up close in the notch bar: the start of Pi's latest reply, and a button that opens its terminal. A finished turn opens its session's card by itself; Claude's has no reply on it.
+One session up close in the notch bar: the start of Pi's latest reply, and a button that opens its terminal. A finished turn opens its session's card by itself; Claude's and Codex's have no reply on them.
 _Avoid_: detail view, popover, preview
 
 **Limit**:
-How much of the Claude plan's 5-hour or weekly allowance is used, and when it starts over. Asked from the `claude` command, shown under the sessions.
+How much of a plan's allowance is used, and when it starts over: Claude's 5-hour and weekly ones, asked from the `claude` command, and Codex's monthly, or 5-hour and weekly ones, read from its logs. Shown under the sessions.
 _Avoid_: quota, usage, budget
 
 **Reset**:
-The moment a limit starts over: its time has passed and Claude reports the next one. Told once, when someone is there to see it.
+The moment a limit starts over: its time has passed and, for Claude, the `claude` command reports the next one. Told once, when someone is there to see it.
 _Avoid_: refresh, renewal
 
 **Now view**:
@@ -53,11 +53,11 @@ The panel view of the live sessions, one row each, waiting first, then working, 
 _Avoid_: session list, home
 
 **Agent**:
-Who did the work a number stands for: Pi, or Claude Code (CLI and app together). Each has one colour wherever it is counted.
+Who did the work a number stands for: Pi, Claude Code or Codex (each CLI and app together). Each has one colour wherever it is counted.
 _Avoid_: source, provider
 
 **Dashboard**:
-The panel view of usage over a chosen range: tokens, days, and the ranked models, projects, languages and tools. For one **agent** or all together. Built from Pi's and Claude Code's session transcripts and kept in the dashboard cache, never from state files.
+The panel view of usage over a chosen range: tokens, days, and the ranked models, projects, languages and tools. For one **agent** or all together. Built from the session transcripts of Pi, Claude Code and Codex and kept in the dashboard cache, never from state files.
 _Avoid_: stats, usage tab
 
 **Reported state**:

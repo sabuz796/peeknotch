@@ -40,9 +40,10 @@ final class DashboardStore {
     // Queue-confined result of the last pass, used for publication and checks.
     private(set) var lastPassSnapshot = DashboardSnapshot()
 
-    init(cachePath: String, sessionRoot: String, claudeRoot: String? = nil) {
+    init(cachePath: String, sessionRoot: String, claudeRoot: String? = nil, codexRoot: String? = nil) {
         self.cachePath = cachePath
         self.scanners = [Scanner(rootDir: sessionRoot)] + (claudeRoot.map { [Scanner(rootDir: $0, agent: .claude)] } ?? [])
+            + (codexRoot.map { [Scanner(rootDir: $0, agent: .codex)] } ?? [])
         // Queue-confined load, enqueued before any refresh so the first pass
         // still starts from the saved cursors instead of a cold rescan. The
         // file grows with history, so it is never decoded on the main thread.
@@ -74,8 +75,9 @@ final class DashboardStore {
             cursors[path] = nil
             partial = true // all of them in the first pass
         }
-        lastPassSnapshot = cache.snapshot
-        DispatchQueue.main.async { [weak self] in self?.snapshot = cache.snapshot }
+        rebuild()
+        let loaded = lastPassSnapshot
+        DispatchQueue.main.async { [weak self] in self?.snapshot = loaded }
     }
 
     func refresh(completion: ((DashboardSnapshot) -> Void)? = nil) {
@@ -167,14 +169,14 @@ final class DashboardStore {
         for path in known where !present.contains(path) {
             cursors[path] = nil
             let gone = contributions.removeValue(forKey: path) ?? archive.removeValue(forKey: path)
-            // You delete a Pi session; Claude clears old ones away by itself,
-            // and that must not take last month's numbers with it.
-            if scanner.agent == .claude { archive[path] = gone }
+            // You delete a Pi session; Claude clears old ones away by itself and
+            // Codex packs them, and that must not take last month's numbers with it.
+            if scanner.agent != .pi { archive[path] = gone }
             dirty = true
         }
         // Moved, not cleared away: a transcript's name is its own, so one that is
         // here under another folder is counted there.
-        if scanner.agent == .claude {
+        if scanner.agent != .pi {
             let names = Set(files.map { ($0 as NSString).lastPathComponent })
             for path in archive.keys where path.hasPrefix(scanner.rootDir + "/") && !present.contains(path)
                 && names.contains((path as NSString).lastPathComponent) {
@@ -273,8 +275,7 @@ final class DashboardStore {
                                    savedAt: Date(),
                                    cursors: cursors,
                                    contributions: contributions,
-                                   archive: archive,
-                                   snapshot: lastPassSnapshot)
+                                   archive: archive)
         guard let data = try? JSONEncoder().encode(cache) else { return }
         if data.count > 20 * 1024 * 1024 && !warnedAboutCacheSize {
             warnedAboutCacheSize = true

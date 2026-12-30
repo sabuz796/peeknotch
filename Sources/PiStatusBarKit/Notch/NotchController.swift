@@ -15,11 +15,12 @@ final class NotchController: NSObject {
     var isAway = false { didSet { if isOn { settle() } } }
     private var menu: NSMenu? // open under the bot; the bar stays open behind it
     private(set) var ask: NotchRules.Ask?
-    private(set) var hasNews = false // a Claude limit started over
+    private(set) var hasNews = false // a limit started over
     private(set) var guide: Guide? // nothing to show yet, and how to begin
     private(set) var done: NotchRules.Card? // a turn just finished
-    var limits: [ClaudeLimit] = [] // shown with the next update
+    var limits: [PlanLimit] = [] // shown with the next update
     var update = UpdateState() // as well
+    private var newsAgent = Agent.claude
     private var shownAt: TimeInterval = 0
     private var target: NSRect = .zero
     private var rows: [MenuPanelViewController.SessionRow] = []
@@ -28,7 +29,7 @@ final class NotchController: NSObject {
     var answered: (NotchRules.Ask, Bool) -> Void = { _, _ in }
     var focusRequested: (String) -> Void = { _ in }
     var dashboardRequested: () -> Void = {}
-    var claudeRequested: () -> Void = {}
+    var agentRequested: (Agent) -> Void = { _ in }
     var guideClicked: (Guide.Button) -> Void = { _ in }
     var guideEnded: () -> Void = {} // by itself
     var settingsRequested: () -> Void = {}
@@ -56,8 +57,9 @@ final class NotchController: NSObject {
             content.openClicked = { [weak self] id in self?.open(id) }
             content.dashboardClicked = { [weak self] in self?.dashboardRequested() }
             content.newsClicked = { [weak self] open in
-                self?.dropNews()
-                if open { self?.claudeRequested() }
+                guard let self else { return }
+                self.dropNews()
+                if open { self.agentRequested(self.newsAgent) }
             }
             content.guideButtons.clicked = { [weak self] button in
                 if button == .ok || button == .login { self?.show(guide: nil) }
@@ -118,7 +120,9 @@ final class NotchController: NSObject {
     private func render(animated: Bool) {
         let now = Date().timeIntervalSince1970
         if !isHovered { content.list.isExpanded = false } // the next look starts short
-        content.show(rows, claudeBackAt: ClaudeLimits.backAt(limits, now: now), now: now)
+        // Claude's limit first; Codex's counts down only where it is the one plan.
+        let agent: Agent = limits.contains { $0.kind.agent == .claude } ? .claude : .codex
+        content.show(rows, back: PlanLimits.backAt(limits.filter { $0.kind.agent == agent }, now: now).map { (agent, $0) }, now: now)
         content.show(limits, now: now)
         content.show(update)
         content.show(done ?? (ask?.session).flatMap(card), ask: ask, waiting: waiting)
@@ -131,9 +135,10 @@ final class NotchController: NSObject {
     }
 
     // Opens by itself for a few seconds, unless a question or the panel is there.
-    func tell(title: String, text: String) {
+    func tell(title: String, text: String, agent: Agent = .claude) {
         guard isOn, ask == nil, guide == nil, !isCovered else { return }
-        content.showNews(title: title, text: text)
+        newsAgent = agent
+        content.showNews(title: title, text: text, agent: agent)
         hasNews = true
         done = nil
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(dropNews), object: nil)

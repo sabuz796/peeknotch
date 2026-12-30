@@ -172,22 +172,19 @@ final class DashboardSelfCheckTests: XCTestCase {
         let store = coldStore()
         store.saveNow()
         guard let data = FileManager.default.contents(atPath: cachePath),
-              var object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              var snapshot = object["snapshot"] as? [String: Any] else {
+              var object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return XCTFail("cache did not decode as JSON")
         }
-        snapshot["scanMillis"] = 12
-        snapshot["usageRecordsWithoutSplit"] = 3
-        object["snapshot"] = snapshot
+        object["snapshot"] = ["scanMillis": 12, "usageRecordsWithoutSplit": 3, "claudeTokens": 5]
         try JSONSerialization.data(withJSONObject: object).write(to: URL(fileURLWithPath: cachePath))
 
         guard let reloaded = DashboardStore.loadCache(at: cachePath) else {
             return XCTFail("an old cache with extra fields must still load")
         }
-        XCTAssertEqual(reloaded.snapshot.tokens, store.lastPassSnapshot.tokens)
+        XCTAssertEqual(reloaded.contributions, store.contributionsByPath)
         let encoded = try JSONEncoder().encode(reloaded)
         let text = String(decoding: encoded, as: UTF8.self)
-        XCTAssertFalse(text.contains("scanMillis"), "the smaller cache drops the dead field")
+        XCTAssertFalse(text.contains("scanMillis"), "the smaller cache drops the dead fields")
         XCTAssertFalse(text.contains("usageRecordsWithoutSplit"))
     }
 
@@ -202,11 +199,9 @@ final class DashboardSelfCheckTests: XCTestCase {
         XCTAssertEqual(reloaded.cursors, store.allCursors)
         XCTAssertEqual(reloaded.contributions, store.contributionsByPath)
         XCTAssertEqual(reloaded.archive, store.archivedByPath)
-        XCTAssertEqual(reloaded.snapshot.tokens, warm.tokens)
-        XCTAssertEqual(reloaded.snapshot.cost, warm.cost)
-        XCTAssertEqual(reloaded.snapshot.sessions, warm.sessions)
-        XCTAssertEqual(reloaded.snapshot.models, warm.models)
-        XCTAssertEqual(reloaded.snapshot.days, warm.days)
-        XCTAssertEqual(toolCalls(reloaded.snapshot), toolCalls(warm))
+        // The numbers are there again before any transcript is read.
+        let again = DashboardStore(cachePath: cachePath, sessionRoot: fixtureRoot)
+        again.saveNow() // waits for the load
+        XCTAssertEqual(again.lastPassSnapshot, warm)
     }
 }

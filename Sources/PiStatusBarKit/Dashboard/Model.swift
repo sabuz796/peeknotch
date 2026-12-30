@@ -72,8 +72,14 @@ enum StatsRange: String, Codable, CaseIterable {
 
 // Whose transcripts a number comes from.
 enum Agent: String, Codable, CaseIterable {
-    case claude, pi
-    var label: String { self == .claude ? "Claude" : "Pi" }
+    case claude, pi, codex
+    var label: String {
+        switch self {
+        case .claude: "Claude"
+        case .pi: "Pi"
+        case .codex: "Codex"
+        }
+    }
 }
 
 struct FileContribution: Codable, Equatable {
@@ -81,6 +87,9 @@ struct FileContribution: Codable, Equatable {
     // Claude writes one reply as several lines, each with the reply's full
     // usage. The id of the last one counted, so the rest of its lines are not.
     var lastReply: String?
+    // Codex names the model once per turn, and its tokens as a running total:
+    // the model, and what is counted of the total.
+    var model: String?, counted: Int?
     var cwd = ""
     // A subagent run: its header names a parentSession. It adds tokens and
     // cost but is not a session of its own.
@@ -102,29 +111,29 @@ struct FileCursor: Codable, Equatable {
     var mtime: Date
 }
 
-struct RankedEntry: Codable, Equatable {
+struct RankedEntry: Equatable {
     var key: String
     var label: String
     var tokens: Int
     var cost: Double
     var count: Int
-    var claude = 0 // of the tokens, or of a tool's count
+    var parts: [Agent: Int] = [:] // of the tokens, or of a tool's count
 }
 
-struct DayUsage: Codable, Equatable {
+struct DayUsage: Equatable {
     var day: String // or an hour, "13:00"
     var tokens: Int
     var cost: Double
-    var claude = 0 // of the tokens
+    var parts: [Agent: Int] = [:] // of the tokens
 }
 
-struct LanguageEntry: Codable, Equatable {
+struct LanguageEntry: Equatable {
     var name: String
     var lines: Int
-    var claude = 0
+    var parts: [Agent: Int] = [:]
 }
 
-struct DashboardSnapshot: Codable, Equatable {
+struct DashboardSnapshot: Equatable {
     var range: StatsRange = .all
     var sessions = 0, activeDays = 0
     var tokens = TokenTotals(), cost = CostTotals()
@@ -138,16 +147,16 @@ struct DashboardSnapshot: Codable, Equatable {
     // Which agents are followed, and the one picked; nil is all of them.
     var agents: Set<Agent> = [.pi]
     var shown: Agent?
-    var claudeTokens = 0
+    var parts: [Agent: Int] = [:] // of the tokens
     // Every followed agent's, whichever is picked.
     var today = TokenTotals(), todayCost = CostTotals()
 
-    var showsBoth: Bool { shown == nil && agents.count > 1 }
-    // A Claude plan has no price per token, so with Claude in it a list ranks by tokens.
-    var metric: Metric { shown ?? agents.first == .pi && !showsBoth ? Metric(costTotal: cost.total) : .tokens }
+    var showsAll: Bool { shown == nil && agents.count > 1 }
+    // A plan has no price per token, so with Claude or Codex in it a list ranks by tokens.
+    var metric: Metric { shown ?? agents.first == .pi && !showsAll ? Metric(costTotal: cost.total) : .tokens }
 }
 
-enum Metric: String, Codable {
+enum Metric {
     case tokens, cost
     init(costTotal: Double) { self = costTotal > 0 ? .cost : .tokens }
 }
@@ -165,7 +174,6 @@ struct DashboardCache: Codable {
     // one blob), so sessions and project rows keep their identity even after
     // the hot set is capped.
     var archive: [String: FileContribution] = [:]
-    var snapshot: DashboardSnapshot
 }
 
 // The one day key in the app. Rows are stamped with it, ranges are cut by it,

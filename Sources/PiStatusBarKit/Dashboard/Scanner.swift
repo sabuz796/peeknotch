@@ -41,6 +41,7 @@ struct LineSplitter {
 private let usageKey = Data("\"usage\"".utf8)
 private let toolCallKey = Data("\"toolCall\"".utf8)
 private let timestampKey = Data("\"timestamp\":\"".utf8)
+private let codexMarks = ["session_meta", "turn_context", "token_count", "item_completed"].map { Data("\"\($0)\"".utf8) }
 private let sessionPrefix = Data("{\"type\":\"session\"".utf8)
 
 final class Scanner {
@@ -122,7 +123,11 @@ final class Scanner {
             bytesReadThisPass += Int64(chunk.count)
             read += Int64(chunk.count)
             splitter.process(chunk) { line in
-                agent == .claude ? consumeClaude(line, into: &contribution) : consume(line, into: &contribution)
+                switch agent {
+                case .pi: consume(line, into: &contribution)
+                case .claude: consumeClaude(line, into: &contribution)
+                case .codex: consumeCodex(line, into: &contribution)
+                }
             }
             return true
         }) {}
@@ -198,6 +203,64 @@ final class Scanner {
             if let args = item["input"] as? [String: Any] { countLines(tool: name.lowercased(), args: args, into: &bucket) }
         }
         add(bucket, at: (json["timestamp"] as? String).flatMap(date(from:)), to: &contribution)
+    }
+
+    // The same numbers from a Codex log, and what was said stays in it here too.
+    // shortcut: old logs are packed (.zst), which macOS cannot open, so what was
+    // packed before the app first saw it is missed.
+    private func consumeCodex(_ raw: Data, into contribution: inout FileContribution) {
+        guard CodexLog.isOne(of: codexMarks, raw),
+              let json = try? JSONSerialization.jsonObject(with: raw) as? [String: Any],
+              let payload = json["payload"] as? [String: Any] else { return }
+        if json["type"] as? String == "session_meta" {
+            // A helper of Codex has no text as its source. A script is not counted.
+            let isHelper = payload["source"] is [String: Any]
+            guard contribution.cwd.isEmpty, isHelper || CodexLog.isSession(payload) else { return }
+            contribution.child = isHelper
+            contribution.cwd = payload["cwd"] as? String ?? ""
+            return
+        }
+        guard !contribution.cwd.isEmpty else { return }
+        if json["type"] as? String == "turn_context" {
+            contribution.model = payload["model"] as? String ?? contribution.model
+            return
+        }
+        var bucket = DayBucket()
+        switch payload["type"] as? String {
+        case "token_count":
+            // Often said twice, so only what the total grew by counts.
+            guard let count = payload["info"] as? [String: Any], let all = count["total_token_usage"] as? [String: Any] else { return }
+            let total = number(all["total_tokens"]), before = contribution.counted ?? 0
+            contribution.counted = total
+            guard total != before else { return }
+            fold(tokens: total > before ? total - before : total, cost: 0, model: contribution.model, into: &bucket)
+        case "item_completed":
+            guard let item = payload["item"] as? [String: Any], let name = codexTool(item) else { return }
+            bucket.toolCalls[name] = 1
+            guard item["status"] as? String == "completed", let changes = item["changes"] as? [String: Any] else { break }
+            for (path, change) in changes {
+                guard let change = change as? [String: Any] else { continue }
+                if change["type"] as? String == "add" { addLines(change["content"] as? String, path: path, into: &bucket) }
+                guard let diff = change["unified_diff"] as? String else { continue }
+                let new = diff.split(separator: "\n", omittingEmptySubsequences: false).filter { $0.hasPrefix("+") }
+                addLines(new.map { $0.dropFirst() }.joined(separator: "\n"), path: path, into: &bucket)
+            }
+        default: return
+        }
+        add(bucket, at: (json["timestamp"] as? String).flatMap(date(from:)), to: &contribution)
+    }
+
+    // Under Claude's names, so the same work is one row. nil for what was said.
+    private func codexTool(_ item: [String: Any]) -> String? {
+        switch item["type"] as? String {
+        case "CommandExecution": return "Bash"
+        case "FileChange": return "Edit"
+        case "ImageView": return "Read"
+        case "WebSearch": return "WebSearch"
+        case "Extension": return item["kind"] as? String == "web.search" ? "WebSearch" : item["kind"] as? String
+        case "McpToolCall": return item["tool"] as? String
+        default: return nil
+        }
     }
 
     private func add(_ bucket: DayBucket, at date: Date?, to contribution: inout FileContribution) {

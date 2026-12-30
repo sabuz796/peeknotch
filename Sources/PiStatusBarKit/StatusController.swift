@@ -53,7 +53,8 @@ final class StatusController: NSObject {
     var claudeDir = claudeSessionDir
     let claudeActivity = ClaudeActivity()
     let usage = ClaudeUsage()
-    var resets: [ClaudeLimit.Kind] = [] // not yet told
+    let codex = CodexSessions()
+    var resets: [PlanLimit.Kind] = [] // not yet told
     var userIsHere: () -> Bool = StatusController.isUserHere
     var installed = StatusController.findInstalled(), installedAt = Date()
     var seen: Set<SessionSource> = [] // had a session since launch
@@ -67,7 +68,7 @@ final class StatusController: NSObject {
     var outsideClickMonitor: Any?
     private(set) lazy var menuPanel: MenuPanelViewController = {
         let vc = MenuPanelViewController(store: dashboard)
-        vc.limits = { [weak self] in self?.usage.limits ?? [] }
+        vc.limits = { [weak self] in self?.limits ?? [] }
         vc.rows = { [weak self] in self?.panelSessions() ?? [] }
         vc.settings = { [weak self] in
             guard let self else { return .off }
@@ -137,7 +138,8 @@ final class StatusController: NSObject {
     var finishedAt: [String: Double] = [:]
 
     override init() {
-        dashboard = DashboardStore(cachePath: dashboardCachePath, sessionRoot: sessionRootDir, claudeRoot: claudeProjectDir)
+        dashboard = DashboardStore(cachePath: dashboardCachePath, sessionRoot: sessionRootDir, claudeRoot: claudeProjectDir,
+                                   codexRoot: codexDir + "/sessions")
         super.init()
         let d = UserDefaults.standard
         if d.object(forKey: "showTimer") != nil { showTimer = d.bool(forKey: "showTimer") }
@@ -178,13 +180,15 @@ final class StatusController: NSObject {
         notch.answered = { [weak self] ask, allow in self?.answer(ask, allow: allow) }
         notch.card = { [weak self] id in self?.notchCard(id: id) }
         notch.focusRequested = { [weak self] id in self?.focusSession(id: id) }
-        usage.wasReset = { [weak self] kinds in
+        let wasReset: ([PlanLimit.Kind]) -> Void = { [weak self] kinds in
             guard let self else { return }
             self.resets += kinds.filter { !self.resets.contains($0) }
         }
+        usage.wasReset = wasReset
+        codex.wasReset = wasReset
         notch.guideEnded = { [weak self] in self?.updates.closeCard() }
         notch.guideClicked = { [weak self] in self?.act(on: $0) }
-        notch.claudeRequested = { [weak self] in self?.openClaude() }
+        notch.agentRequested = { [weak self] agent in agent == .codex ? self?.openCodex() : self?.openClaude() }
         notch.dashboardRequested = { [weak self] in self?.showDashboard() }
         notch.settingsRequested = { [weak self] in
             guard let self else { return }
@@ -279,6 +283,7 @@ final class StatusController: NSObject {
             for (id, s) in loaded { sessions[id] = s }
         }
         reloadClaude()
+        reloadCodex()
     }
 
     func forget(_ id: String) {
@@ -314,7 +319,7 @@ final class StatusController: NSObject {
                 }
             }
             if reaped {
-                // Claude's own files are Claude's to delete.
+                // Claude's and Codex's own files are theirs to delete.
                 if s.source == .pi {
                     try? FileManager.default.removeItem(atPath: (stateDir as NSString).appendingPathComponent(id + ".json"))
                     fileMTimes[id + ".json"] = nil
@@ -375,13 +380,13 @@ final class StatusController: NSObject {
         // A live session keeps the bot up, unless Hide After 5 Minutes is on
         // and every session has done nothing for idleQuitAfter. Dead sessions
         // were already reaped by evaluate(), so `sessions` is the live set.
-        // With none, what is left is to wait for Claude, out of sight.
+        // With none, what is left is to wait for Claude or Codex, out of sight.
         let isOpen = !sessions.isEmpty
         let idle = isOpen
             ? hideWhenIdle && SessionRules.idleLongEnough(Array(sessions.values), now: now.timeIntervalSince1970,
                                                           since: wantedAt.timeIntervalSince1970)
             : now.timeIntervalSince(wantedAt) >= SessionRules.idleQuitAfter
-        let presence = SessionRules.presence(open: isOpen, idle: idle, inNotch: notch.isOn, followsClaude: followsClaude)
+        let presence = SessionRules.presence(open: isOpen, idle: idle, inNotch: notch.isOn, followsOthers: followsClaude || followsCodex)
         if presence != .quit {
             notNeededSince = nil
             setAway(presence == .hide)

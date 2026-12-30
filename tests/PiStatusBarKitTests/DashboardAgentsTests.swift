@@ -55,7 +55,7 @@ final class DashboardAgentsTests: XCTestCase {
     }
     // "13:00 433 433": the hours with tokens, all of them and Claude's.
     private func hours(_ s: DashboardStore) -> [String]? {
-        s.lastPassSnapshot.hours?.filter { $0.tokens > 0 }.map { "\($0.day) \($0.tokens) \($0.claude)" }
+        s.lastPassSnapshot.hours?.filter { $0.tokens > 0 }.map { "\($0.day) \($0.tokens) \($0.parts[.claude] ?? 0)" }
     }
 
     func testTodayIsShownByTheHour() {
@@ -139,7 +139,7 @@ final class DashboardAgentsTests: XCTestCase {
         XCTAssertEqual(shot.sessions, 1, "neither the script nor the sub-agent")
         XCTAssertEqual(shot.models.map(\.label), ["claude-opus-5-6"])
         XCTAssertEqual(shot.projects.map(\.label), ["shop"])
-        XCTAssertEqual(shot.languages, [LanguageEntry(name: "Swift", lines: 3, claude: 3), LanguageEntry(name: "Markdown", lines: 2, claude: 2)])
+        XCTAssertEqual(shot.languages, [LanguageEntry(name: "Swift", lines: 3, parts: [.claude: 3]), LanguageEntry(name: "Markdown", lines: 2, parts: [.claude: 2])])
     }
 
     func testNothingThatWasSaidIsKept() throws {
@@ -159,18 +159,18 @@ final class DashboardAgentsTests: XCTestCase {
         let s = store()
         s.runPassNow()
         var shot = s.lastPassSnapshot
-        XCTAssertTrue(shot.showsBoth)
-        XCTAssertEqual([shot.tokens.total, shot.claudeTokens, shot.sessions, shot.activeDays], [500, 433, 2, 1])
+        XCTAssertTrue(shot.showsAll)
+        XCTAssertEqual([shot.tokens.total, shot.parts[.claude], shot.sessions, shot.activeDays], [500, 433, 2, 1])
         XCTAssertEqual(shot.metric, .tokens, "Claude has no cost to rank by")
-        XCTAssertEqual(shot.models, [RankedEntry(key: "claude-opus-5-6", label: "claude-opus-5-6", tokens: 500, cost: 0.5, count: 2, claude: 433)])
-        XCTAssertEqual(shot.tools, [RankedEntry(key: "bash", label: "Bash", tokens: 0, cost: 0, count: 2, claude: 1)])
-        XCTAssertEqual(shot.projects.map(\.claude), [433])
-        XCTAssertEqual(shot.days.last, DayUsage(day: today, tokens: 500, cost: 0.5, claude: 433))
+        XCTAssertEqual(shot.models, [RankedEntry(key: "claude-opus-5-6", label: "claude-opus-5-6", tokens: 500, cost: 0.5, count: 2, parts: [.claude: 433, .pi: 67])])
+        XCTAssertEqual(shot.tools, [RankedEntry(key: "bash", label: "Bash", tokens: 0, cost: 0, count: 2, parts: [.claude: 1, .pi: 1])])
+        XCTAssertEqual(shot.projects.map(\.parts), [[.claude: 433, .pi: 67]])
+        XCTAssertEqual(shot.days.last, DayUsage(day: today, tokens: 500, cost: 0.5, parts: [.claude: 433, .pi: 67]))
 
         s.setShown(.pi)
         s.runPassNow()
         shot = s.lastPassSnapshot
-        XCTAssertEqual([shot.tokens.total, shot.claudeTokens, shot.sessions], [67, 0, 1])
+        XCTAssertEqual([shot.tokens.total, shot.parts[.claude], shot.sessions], [67, nil, 1])
         XCTAssertEqual(shot.metric, .cost)
         XCTAssertEqual(shot.today.total, 500, "Now counts both, whatever the Dashboard shows")
         s.setShown(.claude)
@@ -220,7 +220,7 @@ final class DashboardAgentsTests: XCTestCase {
     func testAnEmptyLanguageListSaysWhy() {
         func texts(_ v: NSView) -> [String] { ((v as? NSTextField).map { [$0.stringValue] } ?? []) + v.subviews.flatMap(texts) }
         let nothing = "Nothing in this range yet"
-        let why = "No lines counted. Only the Edit and Write tools count here, not files changed with terminal commands."
+        let why = "No lines counted. Only the tools for editing files count here, not files changed with terminal commands."
         let view = StatsView(store: store())
         func shown(_ list: Int, _ s: DashboardSnapshot) -> [String] {
             view.listControl.selectedSegment = list
@@ -232,7 +232,7 @@ final class DashboardAgentsTests: XCTestCase {
         XCTAssertEqual(shown(2, worked), [why])
         XCTAssertEqual(shown(2, DashboardSnapshot()), [nothing], "no work at all")
         XCTAssertEqual(shown(3, worked), [nothing])
-        worked.languages = [LanguageEntry(name: "Swift", lines: 3, claude: 3)]
+        worked.languages = [LanguageEntry(name: "Swift", lines: 3, parts: [.claude: 3])]
         XCTAssertEqual(shown(2, worked), [])
     }
 
@@ -298,16 +298,21 @@ final class DashboardAgentsTests: XCTestCase {
         wait(for: [same], timeout: 5)
     }
 
-    func testTheTwoPartsOfABar() {
-        func parts(_ claude: Double, _ length: CGFloat = 100) -> [[CGFloat]] {
-            Format.parts(of: length, claude: claude, total: 100).map { [$0.x, $0.width] }
+    func testThePartsOfABar() {
+        func parts(_ claude: Int, _ length: CGFloat = 100) -> [[CGFloat]] {
+            Format.parts(of: length, [.claude: claude, .pi: 10000 - claude]).dropLast().map { [$0.x, $0.width] }
         }
-        XCTAssertEqual(parts(50), [[0, 49], [51, 49]])
+        XCTAssertEqual(parts(5000), [[0, 49], [51, 49]])
         XCTAssertEqual(parts(0), [[0, 0], [0, 100]])
-        XCTAssertEqual(parts(100), [[0, 100], [0, 0]])
-        XCTAssertEqual(parts(99.99), [[0, 96], [98, 2]], "a small part stays visible")
-        XCTAssertEqual(parts(50, 4), [[0, 4], [0, 0]], "too short to split")
-        XCTAssertEqual(Format.split(3858, of: 4435, Format.tokens), "Claude 3.9K\nPi 577")
+        XCTAssertEqual(parts(10000), [[0, 100], [0, 0]])
+        XCTAssertEqual(parts(9999), [[0, 96], [98, 2]], "a small part stays visible")
+        XCTAssertEqual(parts(5000, 4), [[0, 4], [0, 0]], "too short to split")
+        let three = Format.parts(of: 104, [.claude: 60, .pi: 30, .codex: 10])
+        XCTAssertEqual(three.map(\.x), [0, 62, 94])
+        XCTAssertEqual(three.map(\.width), [60, 30, 10])
+        XCTAssertEqual(Format.parts(of: 100, [:]).map(\.width), [0, 100, 0], "a cost without tokens is Pi's")
+        XCTAssertEqual(Format.split([.claude: 3858, .pi: 577, .codex: 0], Format.tokens), "Claude 3.9K\nPi 577")
+        XCTAssertEqual(Format.split([:], Format.tokens), "0")
         XCTAssertEqual(Format.tokens(1_181_434_081), "1.2B")
     }
 }

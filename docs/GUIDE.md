@@ -35,7 +35,7 @@ shows today's tokens and cost.
 | It spins at a tilt | Editing or writing a file |
 | Dots light up where it clicks | Using a browser, or an app on your Mac |
 | A few large dots turn slowly | A command or an agent still runs in the background (Claude Code only) |
-| It squeezes together | Shortening a long chat (Pi only: Claude Code tells this only afterwards) |
+| It squeezes together | Shortening a long chat (Pi only) |
 | Dim, with a red **!** | Waiting for you |
 | It turns slowly | Idle |
 
@@ -48,15 +48,15 @@ The **⋯** button opens a short menu with the settings and app actions. A click
   happening, even while Pi is still open, and brings it back when Pi works or asks you something. In the
   notch bar it only hides: rest the mouse where it was and your sessions open as before.
   Turn it off to keep the bot there for as long as any session is open.
-- **Sessions**: Pi, the Claude CLI and the Claude app, each on or off. What is not installed is grey until it
-  is, and the last one that is on stays on. **Claude Limits**: **Show Limits** and **Confetti at Reset** turn the
-  two bars and the confetti on or off; it is grey without Claude Code.
+- **Sessions**: Pi, the Claude CLI and app, and the Codex CLI and app, each on or off. What is not installed is grey until it
+  is, and the last one that is on stays on. **Limits**: **Show Limits** and **Confetti at Reset** turn the
+  bars and the confetti on or off; it is grey with only Pi.
 - **Touch Bar** (only on a Mac with a Touch Bar): **Show in Touch Bar** puts the bot in the Control
   Strip or takes it away (on by default). **Show Activity Text** and **Show Timer** choose what the
   open bar shows next to the bot, separately from the menu bar.
 - **Sounds**: **When Waiting** and **When Done**, two optional notification sounds. Turning one on
   plays it once, so you hear what you chose.
-- **Open at Login** starts the app with your Mac (off by default). Pi starts the app by itself; Claude does not.
+- **Open at Login** starts the app with your Mac (off by default). Pi starts the app by itself; Claude and Codex do not.
 - **Help**: **Check for Updates…**, **Check Every Day** (on; turn it off and the app never goes online by itself),
   **Report a Bug…** and **About PeekNotch**.
 - **Quit PeekNotch**: closes the app. The extension will not bring it back until a new Pi session
@@ -70,14 +70,14 @@ outside to dismiss it. Once you have clicked inside it, ⌘D opens the Dashboard
 **The notch bar.** A black bar at the top centre of the screen: around the notch on a Mac that has one,
 the same shape in its place on a Mac that does not. It shows the bot and the number of working sessions.
 Move the mouse over it to see every open session, also one you have not used yet, and click one to go straight
-to it, in its terminal or in the Claude app.
+to it, in its terminal or in the Claude or Codex app.
 
 Every session that works or waits for you is always in the list, here and in the panel. Idle ones fill it up to three rows, the latest first;
 the others are behind one line, like **3 more idle**. Click it to see them all, and again to fold them. They also fold when
 the bar or the panel closes.
 
 When a turn finishes, the bar opens by itself for 30 seconds, also over a full-screen app: only the
-finished session, with the start of Pi's reply, not the others. **Open Terminal** goes back to Pi, in whichever terminal it runs, and **Open Claude** to Claude Code, in its
+finished session, with the start of Pi's reply, not the others. **Open Terminal** goes back to Pi, in whichever terminal it runs, and **Open Claude** or **Open Codex** to that agent, in its
 app or its terminal. Rest the mouse on it to keep it open; **‹ All** then shows every session. It stays closed while a question or the panel is open.
 
 Click the bot for the settings, or **Dashboard** for the panel. On a Mac without a notch it covers the middle of the menu bar, which can hide menus of an app that has many.
@@ -103,6 +103,23 @@ card, because it is then most likely a server you left on.
   that Claude is thinking, until this app catches up.
 - Allow and Deny work for Pi only.
 
+**Codex.** Sessions in the Codex CLI and in the Codex app (on newer Macs part of the ChatGPT app) show up the same way,
+in violet. Click one to open it in the app, or to bring its terminal to the front. The name is the one Codex gives the
+session itself.
+
+- **Limits** come from Codex's own logs, so nothing is asked and there is no login here either. They are as fresh as
+  Codex's last reply. A free plan has one monthly limit; paid plans have a 5-hour and a weekly one. When its time
+  passes, a limit counts as empty, and the notch bar tells you. The countdown in the closed bar is Claude's
+  if you have both.
+- It finds a running Codex by its program and reads the logs that program holds open in `~/.codex/sessions`, plus the
+  list of names in `~/.codex/session_index.jsonl`. Those logs hold your conversations too; only numbers, names and times are taken from
+  them, never what was said. It changes nothing in `~/.codex` and never opens your login there.
+- **Waiting for you** shows when Codex asks to run a command outside its sandbox. Other questions, such as leave to
+  change a file elsewhere, do not show in its logs, so that session still looks busy. Answer in Codex itself.
+- With several sessions in the Codex app, a command running in one can hide that another waits, until it ends.
+- Sessions from scripts (`codex exec`) and from editor extensions are left out.
+- The logs are not a fixed interface of Codex, so an update can hide sessions or limits until this app catches up.
+
 **Risky commands.** Pi asks before it runs a recursive `rm`, `sudo`, or `chmod`/`chown` with `777`. The
 question appears in the terminal and in the notch bar at once, with the full command. Answer in either
 place; the other one closes. Esc in the terminal means no. Good to know:
@@ -121,14 +138,17 @@ the close box to fold it back. macOS normally shows the Touch Bar only for the a
 this uses private Touch Bar calls, the same ones other Touch Bar tools use. If a macOS update
 removes them, the Touch Bar bot goes away and the rest of the app keeps working.
 
-The **Dashboard** reads your Pi and Claude Code session history and shows totals for Today, 7 days, 30 days or all time:
+The **Dashboard** reads your Pi, Claude Code and Codex session history and shows totals for Today, 7 days, 30 days or all time:
 tokens used, cost, sessions, active days, tokens per day (per hour for Today), and a ranking by model, project, language
 or tool. Subagent runs add their tokens and cost but do not count as sessions of their own. It reads
 the history in the background and caches the result, so opening it is fast.
 
-With both agents on, **All** adds them up: orange is Claude, blue is Pi, and hovering a day or a row gives each
-one's part. **Claude** and **Pi** show one alone. Cost is Pi's only, because a Claude plan has no price per token.
-**Languages** counts the lines written with the Edit and Write tools, not files changed with terminal commands.
+With more than one agent on, **All** adds them up: orange is Claude, blue is Pi, violet is Codex, and hovering a day or
+a row gives each one's part. The other buttons show one alone. Cost is Pi's only, because the Claude and Codex plans
+have no price per token.
+**Languages** counts the lines written with the tools for editing files, not files changed with terminal commands.
+Codex packs its older logs in a format PeekNotch does not read: what the Dashboard has counted stays, but sessions packed before
+PeekNotch first saw them are missing.
 
 ## 🌀 Thinking words
 
@@ -150,7 +170,7 @@ next to the timer.
 | The icon is missing after an app update | The app copies the extension again on every version change. Launch the app once and start a new Pi session. |
 | No sound | Check the two sound settings in the panel's ⋯ menu. A session seen for the very first time never makes a sound, so opening the app does not replay what is happening now. |
 | The app will not quit | An open panel keeps the app alive. Close it and it exits a few seconds later. |
-| The Dashboard shows zero | The Dashboard reads Pi's session history from `~/.pi/agent/sessions` and Claude Code's from `~/.claude/projects`, for the agents that are on under **Sessions**. It needs at least one finished session to show anything. |
+| The Dashboard shows zero | The Dashboard reads Pi's session history from `~/.pi/agent/sessions`, Claude Code's from `~/.claude/projects` and Codex's from `~/.codex/sessions`, for the agents that are on under **Sessions**. It needs at least one finished session to show anything. |
 
 The app keeps a log of its own decisions in the macOS system log, if you ever need to look (the program inside is still called `PiStatusBar`):
 
