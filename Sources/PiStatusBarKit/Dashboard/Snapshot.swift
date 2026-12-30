@@ -130,7 +130,7 @@ func buildSnapshot(_ contributions: [FileContribution], range: StatsRange,
     snapshot.models = ranked(models) { $0 }
     var projectEntries = ranked(projects) { ($0 as NSString).lastPathComponent.isEmpty ? $0 : ($0 as NSString).lastPathComponent }
     // Two folders can share a basename, for example
-    // ~/Programming/Vibe coding projects/Deutch and ~/TU Dortmund/Deutch. Prefix
+    // ~/Work/Notes and ~/School/Notes. Prefix
     // the parent folder on the colliding rows so the list stays readable.
     var labelCounts: [String: Int] = [:]
     for entry in projectEntries { labelCounts[entry.label, default: 0] += 1 }
