@@ -2,7 +2,7 @@ import Cocoa
 import ServiceManagement
 
 // Claude Code beside Pi: which sessions are followed, the plans' limits, and the
-// moment one starts over. Codex has its own file.
+// moment one starts over. Codex and OpenCode have their own files.
 extension StatusController {
     var followed: Set<SessionSource> { SessionRules.followed(installed: installed, hidden: hidden) }
     var unfollowed: Set<SessionSource> { hidden.subtracting(followed) }
@@ -48,27 +48,66 @@ extension StatusController {
         fileMTimes = [:]
         claudeMTimes = [:]
         codex.forget()
+        openCode.forget()
         reloadSessions()
         followAgents()
-        if !(claudeHasRun && showLimits) { usage.forget() }
-        if !(codexHasRun && showLimits) { codex.forgetLimits() }
+        forgetLimits()
     }
 
     // The Dashboard counts what the session list follows.
     func followAgents() {
-        let others: Set<Agent> = Set((claudeHasRun ? [.claude] : []) + (codexHasRun ? [.codex] : []))
+        let others: Set<Agent> = Set((claudeHasRun ? [.claude] : []) + (codexHasRun ? [.codex] : [])
+                                     + (openCodeHasRun ? [.openCode] : []))
         dashboard.setAgents(followed.contains(.pi) || others.isEmpty ? others.union([.pi]) : others)
     }
 
     // MARK: limits
 
-    var limits: [PlanLimit] { usage.limits + codex.limits }
+    var limits: [PlanLimit] { usage.limits + codex.limits + openCodeUsage.limits }
+    // For one that was chosen and has no limit.
+    var todayUse: [Agent: String] {
+        let known = Set(limits.map(\.kind.agent)), today = DayKey.key(Date())
+        let agents = Agent.allCases.filter { chosenLimits[$0] == true && hasRun($0) && !known.contains($0) }
+        return Dictionary(uniqueKeysWithValues: agents.map { ($0, PlanLimits.use(dashboard.snapshot.todayBy[$0], today: today)) })
+    }
+    private func hasRun(_ agent: Agent) -> Bool {
+        switch agent {
+        case .pi: followed.contains(.pi)
+        case .claude: claudeHasRun
+        case .codex: codexHasRun
+        case .openCode: openCodeHasRun
+        }
+    }
+    private func readsLimits(of agent: Agent) -> Bool { chosenLimits[agent] != false && hasRun(agent) }
+
+    private func forgetLimits() {
+        if !readsLimits(of: .claude) { usage.forget() }
+        if !readsLimits(of: .codex) { codex.forgetLimits() }
+        if !readsLimits(of: .openCode) { openCodeUsage.forget() }
+    }
+
+    // The choice is about what the menu showed as on.
+    func toggleLimits(of agent: Agent) {
+        let on = !PlanLimits.shown(chosen: chosenLimits, limits: limits).contains(agent)
+        chosenLimits[agent] = on
+        UserDefaults.standard.set(on, forKey: agent.rawValue + "Limits")
+        wantedAt = Date()
+        forgetLimits()
+        refreshLimits()
+        refreshNotch()
+    }
 
     func refreshLimits() {
         let now = Date().timeIntervalSince1970
-        if claudeHasRun, showLimits { usage.tick(now: now, watched: notch.isOpen || panelIsOpen) }
-        if codexHasRun, showLimits { codex.tickLimits(now: now) }
-        notch.limits = limits
+        if readsLimits(of: .claude) { usage.tick(now: now, watched: notch.isOpen || panelIsOpen) }
+        if readsLimits(of: .codex) { codex.tickLimits(now: now) }
+        if readsLimits(of: .openCode) { openCodeUsage.tick(now: now, watched: notch.isOpen || panelIsOpen, canAsk: openCode.server != nil) }
+        let use = todayUse
+        if !use.isEmpty, notch.isOpen || panelIsOpen, abs(now - countedAt) >= 10 {
+            countedAt = now
+            dashboard.refresh()
+        }
+        (notch.limits, notch.todayUse) = (limits, use)
         notch.update = updates.state
         // The news waits for someone to see it: a reset is often at night.
         guard !resets.isEmpty, notch.ask == nil, notch.guide == nil, !panelIsOpen, userIsHere() else { return }
@@ -88,11 +127,16 @@ extension StatusController {
         return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: any) < 120
     }
 
-    func openClaude() {
-        if let url = URL(string: "claude://code/main-window") { NSWorkspace.shared.open(url) }
+    // The agent's app, from the news of a reset.
+    func open(_ agent: Agent) {
+        if agent == .claude, let url = URL(string: "claude://code/main-window") {
+            NSWorkspace.shared.open(url)
+        } else if let id = agent.appID, let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
+            NSWorkspace.shared.openApplication(at: app, configuration: .init())
+        }
     }
 
-    // The Claude or Codex app opens the session itself. For a terminal, the app
+    // An agent's own app opens the session itself. For a terminal, the app
     // its process runs in comes to the front.
     // shortcut: not the exact tab, add it when their files name the terminal's pane.
     func focusOther(_ s: Session) {

@@ -37,7 +37,7 @@ The black bar at the top centre of the screen, around the notch or in its place.
 _Avoid_: island, overlay, popup
 
 **Card**:
-One session up close in the notch bar: the start of Pi's latest reply, and a button that opens its terminal. A finished turn opens its session's card by itself; Claude's and Codex's have no reply on them.
+One session up close in the notch bar: the start of Pi's latest reply, and a button that opens its terminal. A finished turn opens its session's card by itself; the others' have no reply on them.
 _Avoid_: detail view, popover, preview
 
 **Limit**:
@@ -53,11 +53,11 @@ The panel view of the live sessions, one row each, waiting first, then working, 
 _Avoid_: session list, home
 
 **Agent**:
-Who did the work a number stands for: Pi, Claude Code or Codex (each CLI and app together). Each has one colour wherever it is counted.
+Who did the work a number stands for: Pi, Claude Code, Codex or OpenCode (each CLI and app together). Each has one colour wherever it is counted.
 _Avoid_: source, provider
 
 **Dashboard**:
-The panel view of usage over a chosen range: tokens, days, and the ranked models, projects, languages and tools. For one **agent** or all together. Built from the session transcripts of Pi, Claude Code and Codex and kept in the dashboard cache, never from state files.
+The panel view of usage over a chosen range: tokens, days, and the ranked models, projects, languages and tools. For one **agent** or all together. Built from the session transcripts of Pi, Claude Code and Codex and the database of OpenCode, and kept in the dashboard cache, never from state files.
 _Avoid_: stats, usage tab
 
 **Reported state**:

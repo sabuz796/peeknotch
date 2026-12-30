@@ -297,7 +297,7 @@ final class MenuPanelTests: XCTestCase {
         settings.permission = true
         settings.openAtLogin = true
         panel.settings = { settings }
-        XCTAssertEqual(lines(panel.settingsMenu()), ["Bot", "Sessions", "(Limits)", "Sounds", "-", "✓ Open at Login", "Help", "-", "Quit PeekNotch"])
+        XCTAssertEqual(lines(panel.settingsMenu()), ["Bot", "Sessions", "Limits", "Sounds", "-", "✓ Open at Login", "Help", "-", "Quit PeekNotch"])
         func sessions(_ installed: Set<SessionSource>, _ followed: Set<SessionSource>) -> [String] {
             (settings.installed, settings.followed) = (installed, followed)
             let items = panel.settingsMenu().item(withTitle: "Sessions")?.submenu?.items ?? []
@@ -306,11 +306,14 @@ final class MenuPanelTests: XCTestCase {
         }
         if #available(macOS 14.0, *) {
             XCTAssertEqual(sessions([], []), ["(Pi) Not Installed", "(Claude CLI) Not Installed", "(Claude App) Not Installed",
-                                             "(Codex CLI) Not Installed", "(Codex App) Not Installed"])
+                                             "(Codex CLI) Not Installed", "(Codex App) Not Installed",
+                                             "(OpenCode CLI) Not Installed", "(OpenCode App) Not Installed"])
             XCTAssertEqual(sessions([.pi], [.pi]), ["✓ (Pi) Only One On", "(Claude CLI) Not Installed", "(Claude App) Not Installed",
-                                                   "(Codex CLI) Not Installed", "(Codex App) Not Installed"])
+                                                   "(Codex CLI) Not Installed", "(Codex App) Not Installed",
+                                             "(OpenCode CLI) Not Installed", "(OpenCode App) Not Installed"])
             XCTAssertEqual(sessions([.pi, .claudeApp, .codexApp], [.pi, .claudeApp]),
-                           ["✓ Pi", "(Claude CLI) Not Installed", "✓ Claude App", "(Codex CLI) Not Installed", "Codex App"])
+                           ["✓ Pi", "(Claude CLI) Not Installed", "✓ Claude App", "(Codex CLI) Not Installed", "Codex App",
+                            "(OpenCode CLI) Not Installed", "(OpenCode App) Not Installed"])
         }
 
         settings.installed = Set(SessionSource.allCases)
@@ -321,12 +324,23 @@ final class MenuPanelTests: XCTestCase {
         XCTAssertEqual(lines(menu), ["Bot", "Sessions", "Limits", "Touch Bar", "Sounds", "-", "✓ Open at Login", "Help", "-", "Quit PeekNotch"])
         func sub(_ title: String) -> [String] { lines(menu.item(withTitle: title)?.submenu) }
         XCTAssertEqual(sub("Bot"), ["✓ In the Notch", "In the Menu Bar", "-", "✓ Hide After 5 Minutes"], "no text settings for the notch")
-        XCTAssertEqual(sub("Sessions"), ["Pi", "✓ (Claude CLI)", "Claude App", "Codex CLI", "Codex App"], "the last one stays on")
+        XCTAssertEqual(sub("Sessions"), ["Pi", "✓ (Claude CLI)", "Claude App", "Codex CLI", "Codex App", "OpenCode CLI", "OpenCode App"], "the last one stays on")
         let logos = menu.item(withTitle: "Sessions")?.submenu?.items.map(\.image) ?? []
-        XCTAssertEqual(logos.map { $0?.size }, Array(repeating: NSSize(width: 14, height: 14), count: 5), "each agent has its logo")
+        XCTAssertEqual(logos.map { $0?.size }, Array(repeating: NSSize(width: 14, height: 14), count: 7), "each agent has its logo")
         XCTAssertEqual(LanguageMarks.pi?.image.size, NSSize(width: 24, height: 24), "the shared one keeps its size")
-        XCTAssertEqual(Set([0, 1, 3].map { logos[$0]?.tiffRepresentation }).count, 3, "each its own")
-        XCTAssertEqual(sub("Limits"), ["Show Limits", "✓ (Confetti at Reset)"])
+        XCTAssertEqual(Set([0, 1, 3, 5].map { logos[$0]?.tiffRepresentation }).count, 4, "each its own")
+        XCTAssertEqual(menu.item(withTitle: "Limits")?.submenu?.items.first?.title, "Show Limits For")
+        XCTAssertEqual(Array(sub("Limits").dropFirst()), ["(Pi)", "Claude", "(Codex)", "(OpenCode)", "-", "✓ (Confetti at Reset)"], "only what Sessions follows")
+        let agents = menu.item(withTitle: "Limits")?.submenu?.items[1...4] ?? []
+        XCTAssertEqual(agents.map { $0.image?.size }, Array(repeating: NSSize(width: 14, height: 14), count: 4))
+        if #available(macOS 14.4, *) {
+            XCTAssertEqual(agents.map(\.subtitle), ["Today's tokens and cost", "5-hour and weekly", "5-hour and weekly, or monthly if free",
+                                                    "5-hour, weekly and monthly with Go, or today's use"])
+            XCTAssertEqual(agents.map { $0.badge?.stringValue }, ["Off in Sessions", nil, "Off in Sessions", "Off in Sessions"])
+        }
+        (settings.followed, settings.limits) = ([.pi, .claudeCLI, .codexApp], [.claude, .openCode])
+        XCTAssertEqual(Array(lines(panel.settingsMenu().item(withTitle: "Limits")?.submenu).dropFirst()),
+                       ["Pi", "✓ Claude", "Codex", "(OpenCode)", "-", "✓ Confetti at Reset"])
         XCTAssertEqual(sub("Touch Bar"), ["Show in Touch Bar", "✓ (Show Activity Text)", "(Show Timer)"])
         XCTAssertEqual(sub("Sounds"), ["✓ When Waiting", "When Done"])
         XCTAssertEqual(sub("Help"), ["(Check for Updates…)", "(Check Every Day)", "-", "Report a Bug…", "About PeekNotch"], "a copy without the key")
@@ -346,7 +360,7 @@ final class MenuPanelTests: XCTestCase {
         var settings = MenuPanelViewController.Settings.off, log: [String] = []
         settings.installed = Set(SessionSource.allCases)
         settings.followed = settings.installed
-        (settings.limits, settings.confetti) = (true, true)
+        (settings.limits, settings.confetti) = ([.claude], true)
         settings.touchBar = .init(on: true, showText: true, showTimer: true)
         panel.settings = { settings }
         panel.toggled = { log.append($0) }
@@ -361,7 +375,8 @@ final class MenuPanelTests: XCTestCase {
         pickAll(panel.settingsMenu())
         // The bot is in the menu bar, so picking that place again changes nothing.
         XCTAssertEqual(log, ["notchBar", "showLabel", "showTimer", "hideWhenIdle", "showPi", "showClaudeCLI", "showClaudeApp", "showCodexCLI", "showCodexApp",
-                             "claudeLimits", "confetti", "touchBar", "touchBarText", "touchBarTimer", "permissionSound", "doneSound",
+                             "showOpenCodeCLI", "showOpenCodeApp",
+                             "piLimits", "claudeLimits", "codexLimits", "opencodeLimits", "confetti", "touchBar", "touchBarText", "touchBarTimer", "permissionSound", "doneSound",
                              "openAtLogin", "report", "about", "quit"])
     }
 }

@@ -44,7 +44,7 @@ private let timestampKey = Data("\"timestamp\":\"".utf8)
 private let codexMarks = ["session_meta", "turn_context", "token_count", "item_completed"].map { Data("\"\($0)\"".utf8) }
 private let sessionPrefix = Data("{\"type\":\"session\"".utf8)
 
-final class Scanner {
+class Scanner {
     let rootDir: String
     let agent: Agent
     private let isoFractional = ISO8601DateFormatter()
@@ -127,6 +127,7 @@ final class Scanner {
                 case .pi: consume(line, into: &contribution)
                 case .claude: consumeClaude(line, into: &contribution)
                 case .codex: consumeCodex(line, into: &contribution)
+                case .openCode: break // a database, not lines: OpenCodeScanner
                 }
             }
             return true
@@ -263,7 +264,7 @@ final class Scanner {
         }
     }
 
-    private func add(_ bucket: DayBucket, at date: Date?, to contribution: inout FileContribution) {
+    func add(_ bucket: DayBucket, at date: Date?, to contribution: inout FileContribution) {
         var bucket = bucket
         if let date, bucket.tokens.total > 0 { bucket.byHour = [DayKey.hour(date): bucket.tokens.total] }
         let day = date.map(DayKey.key) ?? ""
@@ -280,7 +281,7 @@ final class Scanner {
         return date(from: stamp)
     }
 
-    private func fold(tokens count: Int, cost: Double, model: Any?, into bucket: inout DayBucket) {
+    func fold(tokens count: Int, cost: Double, model: Any?, into bucket: inout DayBucket) {
         let tokens = TokenTotals(total: count, records: 1)
         bucket.tokens = bucket.tokens + tokens
         bucket.cost.total += cost
@@ -308,7 +309,7 @@ final class Scanner {
         }
     }
 
-    private func addLines(_ text: String?, path: String, into bucket: inout DayBucket) {
+    func addLines(_ text: String?, path: String, into bucket: inout DayBucket) {
         guard let text = text, !text.isEmpty else { return }
         let ext = (path as NSString).pathExtension.lowercased()
         guard !ext.isEmpty else { return }
@@ -316,7 +317,7 @@ final class Scanner {
         bucket.linesByLanguage[ext, default: 0] += lines
     }
 
-    private func number(_ value: Any?) -> Int {
+    func number(_ value: Any?) -> Int {
         // No reply is near a trillion tokens, and a sum of these must not overflow.
         min(max((value as? NSNumber)?.intValue ?? 0, 0), 1_000_000_000_000)
     }

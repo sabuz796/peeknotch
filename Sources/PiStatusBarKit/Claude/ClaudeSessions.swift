@@ -10,15 +10,17 @@ let claudeAppID = "com.anthropic.claudefordesktop"
 enum SessionSource: String, CaseIterable {
     case pi = "showPi", claudeCLI = "showClaudeCLI", claudeApp = "showClaudeApp" // the settings' keys
     case codexCLI = "showCodexCLI", codexApp = "showCodexApp"
+    case openCodeCLI = "showOpenCodeCLI", openCodeApp = "showOpenCodeApp"
 
     var agent: Agent {
         switch self {
         case .pi: .pi
         case .claudeCLI, .claudeApp: .claude
         case .codexCLI, .codexApp: .codex
+        case .openCodeCLI, .openCodeApp: .openCode
         }
     }
-    var isApp: Bool { self == .claudeApp || self == .codexApp }
+    var isApp: Bool { [.claudeApp, .codexApp, .openCodeApp].contains(self) }
 
     var title: String {
         switch self {
@@ -27,6 +29,8 @@ enum SessionSource: String, CaseIterable {
         case .claudeApp: "Claude App"
         case .codexCLI: "Codex CLI"
         case .codexApp: "Codex App"
+        case .openCodeCLI: "OpenCode CLI"
+        case .openCodeApp: "OpenCode App"
         }
     }
 
@@ -36,6 +40,17 @@ enum SessionSource: String, CaseIterable {
         case "cli": self = .claudeCLI
         case "claude-desktop": self = .claudeApp
         default: return nil
+        }
+    }
+}
+
+extension Agent {
+    var appID: String? {
+        switch self {
+        case .claude: claudeAppID
+        case .pi: nil
+        case .codex: codexAppID
+        case .openCode: openCodeAppID
         }
     }
 }

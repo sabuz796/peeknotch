@@ -20,7 +20,7 @@ extension StatusController {
         // popover shows and stays shown without being key (measured), and a
         // click inside it activates the app, which is when the key monitor
         // below starts working.
-        followAgents() // Claude Code or Codex may have run for the first time since
+        followAgents() // one of the others may have run for the first time since
         menuPanel.willShow()
         let p = NSPopover()
         p.behavior = .transient
@@ -114,6 +114,7 @@ extension StatusController {
 
     func toggleByKey(_ key: String) {
         if let source = SessionSource(rawValue: key) { return toggle(source) }
+        if key.hasSuffix("Limits"), let agent = Agent(rawValue: String(key.dropLast(6))) { return toggleLimits(of: agent) }
         let on: Bool
         switch key {
         case "openAtLogin":
@@ -123,9 +124,6 @@ extension StatusController {
         case "checksDaily": // Sparkle keeps this one
             updates.checksDaily.toggle()
             return
-        case "claudeLimits":
-            showLimits.toggle()
-            on = showLimits
         case "confetti":
             showConfetti.toggle()
             on = showConfetti
@@ -169,7 +167,6 @@ extension StatusController {
         case "permissionSound": if on { cues.play(.permission) }
         case "doneSound": if on { cues.play(.done) }
         case "confetti": if on { Confetti.fall() }
-        case "claudeLimits": reloadSources()
         default: break
         }
         evaluate()

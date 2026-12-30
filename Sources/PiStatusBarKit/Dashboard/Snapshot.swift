@@ -47,6 +47,8 @@ func buildSnapshot(_ contributions: [FileContribution], range: StatsRange,
         if let bucket = contribution.byDay[today] {
             snapshot.today = snapshot.today + bucket.tokens
             snapshot.todayCost = snapshot.todayCost + bucket.cost
+            snapshot.todayBy[contribution.agent, default: DayUsage(day: today, tokens: 0, cost: 0)].tokens += bucket.tokens.total
+            snapshot.todayBy[contribution.agent]?.cost += bucket.cost.total
         }
         guard snapshot.shown == nil || snapshot.shown == contribution.agent else { continue }
         let agent = contribution.agent
@@ -71,13 +73,13 @@ func buildSnapshot(_ contributions: [FileContribution], range: StatsRange,
                 models[model] = entry
             }
             for (name, count) in bucket.toolCalls {
-                // Pi's "bash" and the others' "Bash" are one row, under their name.
+                // Pi's "bash" and Claude's "Bash" are one row, under Claude's name.
                 let key = name.lowercased()
                 var entry = tools[key] ?? Accumulator()
                 entry.count += count
                 entry.parts[agent, default: 0] += count
                 tools[key] = entry
-                if agent != .pi || toolNames[key] == nil { toolNames[key] = name }
+                if toolNames[key] == nil || name != key { toolNames[key] = name }
             }
             for (ext, lines) in bucket.linesByLanguage {
                 languages[languageName(forExtension: ext), default: Accumulator()].count += lines

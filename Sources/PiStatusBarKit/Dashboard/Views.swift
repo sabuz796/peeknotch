@@ -11,6 +11,7 @@ enum Palette {
         case .claude: .claude
         case .pi: .pi
         case .codex: .codex
+        case .openCode: .openCode
         }
     }
     // Behind a row's text, so faint enough to read it.
@@ -242,7 +243,7 @@ final class SplitView: NSView {
     init() {
         super.init(frame: .zero)
         let row = NSStackView(views: buttons)
-        row.spacing = 16
+        row.spacing = 12
         row.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
         for b in buttons {
@@ -261,9 +262,18 @@ final class SplitView: NSView {
         self.parts = parts
         for (agent, button) in zip(Agent.allCases, buttons) {
             button.isHidden = !agents.contains(agent)
-            let text = NSMutableAttributedString(string: "■ ", attributes: [.foregroundColor: Palette.fill(agent), .font: Format.caption])
-            text.append(NSAttributedString(string: agent.label + " ", attributes: [
-                .foregroundColor: NSColor.secondaryLabelColor, .font: Format.text(.callout)]))
+            let text = NSMutableAttributedString()
+            // Four names do not fit; then each has its logo, as in the buttons above.
+            if agents.count > 3, let logo = LanguageMarks.mark(of: agent)?.sized(12) {
+                let picture = NSTextAttachment()
+                (picture.image, picture.bounds) = (logo, NSRect(x: 0, y: -2, width: 12, height: 12))
+                text.append(NSAttributedString(attachment: picture))
+                text.append(NSAttributedString(string: " "))
+            } else {
+                text.append(NSAttributedString(string: "■ ", attributes: [.foregroundColor: Palette.fill(agent), .font: Format.caption]))
+                text.append(NSAttributedString(string: agent.label + " ", attributes: [
+                    .foregroundColor: NSColor.secondaryLabelColor, .font: Format.text(.callout)]))
+            }
             let tokens = Format.tokens(parts[agent] ?? 0)
             text.append(NSAttributedString(string: tokens, attributes: [
                 .foregroundColor: NSColor.labelColor, .font: Format.mono(.callout, weight: .medium)]))

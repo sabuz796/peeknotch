@@ -1,6 +1,6 @@
 import Cocoa
 
-// Codex beside Pi and Claude: which of its sessions are followed, and the way to one.
+// Codex beside Pi and Claude: which of its sessions are followed.
 extension StatusController {
     var followsCodex: Bool { !followed.isDisjoint(with: [.codexCLI, .codexApp]) }
     // Codex makes its folder on its first run; before that there is nothing to read.
@@ -13,11 +13,5 @@ extension StatusController {
         let ids = Set(open.map(\.id))
         for s in Array(sessions.values) where s.source.agent == .codex && !ids.contains(s.id) { forget(s.id) }
         for s in open { sessions[s.id] = s }
-    }
-
-    func openCodex() {
-        if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: codexAppID) {
-            NSWorkspace.shared.openApplication(at: app, configuration: .init())
-        }
     }
 }

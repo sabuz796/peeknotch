@@ -201,7 +201,7 @@ enum SessionRules {
     // In the notch bar an idle bot only hides, so the mouse can still find it.
     // The menu bar has nothing to find: there the app quits, and the extension
     // relaunches it on the next run or prompt. Nothing relaunches it for Claude
-    // or Codex, so while it follows one of them it stays and only hides.
+    // Code, Codex or OpenCode, so while it follows one of them it stays and only hides.
     enum Presence { case show, hide, quit }
     static func presence(open: Bool, idle: Bool, inNotch: Bool, followsOthers: Bool) -> Presence {
         if !open && !followsOthers { return .quit }

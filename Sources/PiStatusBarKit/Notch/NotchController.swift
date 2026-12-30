@@ -18,7 +18,7 @@ final class NotchController: NSObject {
     private(set) var hasNews = false // a limit started over
     private(set) var guide: Guide? // nothing to show yet, and how to begin
     private(set) var done: NotchRules.Card? // a turn just finished
-    var limits: [PlanLimit] = [] // shown with the next update
+    var limits: [PlanLimit] = [], todayUse: [Agent: String] = [:] // shown with the next update
     var update = UpdateState() // as well
     private var newsAgent = Agent.claude
     private var shownAt: TimeInterval = 0
@@ -120,10 +120,10 @@ final class NotchController: NSObject {
     private func render(animated: Bool) {
         let now = Date().timeIntervalSince1970
         if !isHovered { content.list.isExpanded = false } // the next look starts short
-        // Claude's limit first; Codex's counts down only where it is the one plan.
-        let agent: Agent = limits.contains { $0.kind.agent == .claude } ? .claude : .codex
+        // Claude's limit first; another's counts down only where there is no plan before it.
+        let agent = Agent.allCases.first { agent in limits.contains { $0.kind.agent == agent } } ?? .claude
         content.show(rows, back: PlanLimits.backAt(limits.filter { $0.kind.agent == agent }, now: now).map { (agent, $0) }, now: now)
-        content.show(limits, now: now)
+        content.show(limits, use: todayUse, now: now)
         content.show(update)
         content.show(done ?? (ask?.session).flatMap(card), ask: ask, waiting: waiting)
         layout(animated: animated)

@@ -173,6 +173,9 @@ final class DashboardAgentsTests: XCTestCase {
         XCTAssertEqual([shot.tokens.total, shot.parts[.claude], shot.sessions], [67, nil, 1])
         XCTAssertEqual(shot.metric, .cost)
         XCTAssertEqual(shot.today.total, 500, "Now counts both, whatever the Dashboard shows")
+        XCTAssertEqual(shot.todayBy, [.claude: DayUsage(day: today, tokens: 433, cost: 0), .pi: DayUsage(day: today, tokens: 67, cost: 0.5)])
+        XCTAssertEqual([Agent.claude, .pi, .codex].map { PlanLimits.use(shot.todayBy[$0], today: today) }, ["433 tokens", "67 tokens · $0.50", "Nothing yet"])
+        XCTAssertEqual(PlanLimits.use(shot.todayBy[.pi], today: "2999-01-01"), "Nothing yet", "after midnight")
         s.setShown(.claude)
         s.runPassNow()
         XCTAssertEqual(s.lastPassSnapshot.tokens.total, 433)
@@ -300,17 +303,17 @@ final class DashboardAgentsTests: XCTestCase {
 
     func testThePartsOfABar() {
         func parts(_ claude: Int, _ length: CGFloat = 100) -> [[CGFloat]] {
-            Format.parts(of: length, [.claude: claude, .pi: 10000 - claude]).dropLast().map { [$0.x, $0.width] }
+            Format.parts(of: length, [.claude: claude, .pi: 10000 - claude]).dropLast(2).map { [$0.x, $0.width] }
         }
         XCTAssertEqual(parts(5000), [[0, 49], [51, 49]])
         XCTAssertEqual(parts(0), [[0, 0], [0, 100]])
         XCTAssertEqual(parts(10000), [[0, 100], [0, 0]])
         XCTAssertEqual(parts(9999), [[0, 96], [98, 2]], "a small part stays visible")
         XCTAssertEqual(parts(5000, 4), [[0, 4], [0, 0]], "too short to split")
-        let three = Format.parts(of: 104, [.claude: 60, .pi: 30, .codex: 10])
-        XCTAssertEqual(three.map(\.x), [0, 62, 94])
-        XCTAssertEqual(three.map(\.width), [60, 30, 10])
-        XCTAssertEqual(Format.parts(of: 100, [:]).map(\.width), [0, 100, 0], "a cost without tokens is Pi's")
+        let four = Format.parts(of: 106, [.claude: 50, .pi: 30, .codex: 10, .openCode: 10])
+        XCTAssertEqual(four.map(\.x), [0, 52, 84, 96])
+        XCTAssertEqual(four.map(\.width), [50, 30, 10, 10])
+        XCTAssertEqual(Format.parts(of: 100, [:]).map(\.width), [0, 100, 0, 0], "a cost without tokens is Pi's")
         XCTAssertEqual(Format.split([.claude: 3858, .pi: 577, .codex: 0], Format.tokens), "Claude 3.9K\nPi 577")
         XCTAssertEqual(Format.split([:], Format.tokens), "0")
         XCTAssertEqual(Format.tokens(1_181_434_081), "1.2B")

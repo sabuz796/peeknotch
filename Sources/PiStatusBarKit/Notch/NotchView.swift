@@ -195,9 +195,9 @@ final class NotchView: NSView {
         (animated ? countTrailing.animator() : countTrailing).constant = capsule ? -22 : -12
     }
 
-    func show(_ limits: [PlanLimit], now: Double) {
-        hasLimits = !limits.isEmpty
-        self.limits.show(limits, now: now)
+    func show(_ limits: [PlanLimit], use: [Agent: String], now: Double) {
+        hasLimits = !limits.isEmpty || !use.isEmpty
+        self.limits.show(limits, use: use, now: now)
     }
 
     func show(_ update: UpdateState) {
@@ -329,7 +329,7 @@ final class NotchView: NSView {
         (newsButtons.isHidden, guideButtons.isHidden, progress.isHidden) = (false, true, true)
         newsText.isHidden = text.isEmpty
         openAgent.label = "Open " + agent.label
-        openAgent.isHidden = NSWorkspace.shared.urlForApplication(withBundleIdentifier: agent == .codex ? codexAppID : claudeAppID) == nil
+        openAgent.isHidden = agent.appID.flatMap(NSWorkspace.shared.urlForApplication(withBundleIdentifier:)) == nil
     }
 
     func show(guide: Guide) {

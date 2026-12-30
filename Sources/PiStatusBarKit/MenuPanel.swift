@@ -447,7 +447,7 @@ final class MenuPanelViewController: NSViewController {
         var finish: Bool
         var installed: Set<SessionSource> = []
         var followed: Set<SessionSource> = []
-        var limits = false
+        var limits: Set<Agent> = [] // whose show
         var confetti = false
         var canUpdate = false // this copy has the key that updates are checked with
         var checksDaily = false
@@ -462,6 +462,7 @@ final class MenuPanelViewController: NSViewController {
     // so every rebuild reads current truth.
     var rows: () -> [SessionRow] = { [] }
     var limits: () -> [PlanLimit] = { [] }
+    var todayUse: () -> [Agent: String] = { [:] }
     var settings: () -> Settings = { .off }
     var guideClicked: (Guide.Button) -> Void = { _ in }
     var updateLine: () -> UpdateState.Line? = { nil }
@@ -656,22 +657,34 @@ final class MenuPanelViewController: NSViewController {
         }
         bot.append(toggle("Hide After 5 Minutes", "hideWhenIdle", s.hideWhenIdle))
 
-        func source(_ source: SessionSource) -> NSMenuItem {
-            let on = s.followed.contains(source), last = s.followed == [source], missing = !s.installed.contains(source)
-            let i = icon(LanguageMarks.mark(of: source.agent)?.sized(14), toggle(source.title, source.rawValue, on, enabled: !last && !missing))
-            guard last || missing else { return i }
-            let why = missing ? "Not Installed" : "Only One On"
-            i.toolTip = missing ? "You can turn it on once it is installed." : "It stays on, or PeekNotch would have nothing to show."
+        // Why it is grey.
+        func note(_ why: String, _ tip: String, _ i: NSMenuItem) -> NSMenuItem {
+            i.toolTip = tip
             if #available(macOS 14.0, *) { i.badge = NSMenuItemBadge(string: why) } else { i.title += " (\(why))" }
             return i
         }
-        let limits = sub("Limits", "gauge", [toggle("Show Limits", "claudeLimits", s.limits),
-                                                    toggle("Confetti at Reset", "confetti", s.confetti, enabled: s.limits)])
-        limits.isEnabled = !s.followed.isSubset(of: [.pi]) // Pi has no plan of its own
+        func source(_ source: SessionSource) -> NSMenuItem {
+            let on = s.followed.contains(source), last = s.followed == [source], missing = !s.installed.contains(source)
+            let i = icon(LanguageMarks.mark(of: source.agent)?.sized(14), toggle(source.title, source.rawValue, on, enabled: !last && !missing))
+            if missing { return note("Not Installed", "You can turn it on once it is installed.", i) }
+            return last ? note("Only One On", "It stays on, or PeekNotch would have nothing to show.", i) : i
+        }
+        func limit(_ agent: Agent) -> NSMenuItem {
+            let follows = s.followed.contains { $0.agent == agent }
+            let i = icon(LanguageMarks.mark(of: agent)?.sized(14), toggle(agent.label, agent.rawValue + "Limits", follows && s.limits.contains(agent), enabled: follows))
+            if #available(macOS 14.4, *) { i.subtitle = PlanLimits.offer(agent) } else { i.toolTip = PlanLimits.offer(agent) }
+            if follows { return i }
+            return s.installed.contains { $0.agent == agent } ? note("Off in Sessions", "Turn it on under Sessions first.", i)
+                : note("Not Installed", "You can turn it on once it is installed.", i)
+        }
+        let heading: NSMenuItem
+        if #available(macOS 14.0, *) { heading = .sectionHeader(title: "Show Limits For") } else { heading = item("Show Limits For", nil, enabled: false) }
+        let limits = [heading] + [.pi, .claude, .codex, .openCode].map(limit)
+            + [.separator(), toggle("Confetti at Reset", "confetti", s.confetti, enabled: !s.limits.isSubset(of: [.pi]))]
 
         var all = [sub("Bot", "face.smiling", bot),
                    sub("Sessions", "list.bullet", SessionSource.allCases.map(source)),
-                   limits]
+                   sub("Limits", "gauge", limits)]
         // The Touch Bar has its own text and timer settings; they only apply while it is on.
         if let tb = s.touchBar {
             all.append(sub("Touch Bar", "laptopcomputer", [toggle("Show in Touch Bar", "touchBar", tb.on),
@@ -711,12 +724,12 @@ final class MenuPanelViewController: NSViewController {
         nowView.arrangedSubviews.forEach { $0.removeFromSuperview() }
         let sessions = rows()
         sessionList.rebuild(sessions)
-        let limits = limits()
+        let limits = limits(), use = todayUse()
         // The rest of the panel needs about 178 points, and 31 for each limit.
-        sessionBox.fit(((view.window?.screen ?? NSScreen.main)?.visibleFrame.height ?? .infinity) - 178 - 31 * CGFloat(limits.count))
+        sessionBox.fit(((view.window?.screen ?? NSScreen.main)?.visibleFrame.height ?? .infinity) - 178 - 31 * CGFloat(limits.count + use.count))
         addToNow(sessions.isEmpty ? emptyState() : sessionBox)
-        if !limits.isEmpty {
-            limitsView.show(limits)
+        if !limits.isEmpty || !use.isEmpty {
+            limitsView.show(limits, use: use)
             addToNow(limitsView)
         }
         if let line = updateLine() {
@@ -736,11 +749,11 @@ final class MenuPanelViewController: NSViewController {
         guard isViewLoaded, !nowView.isHidden else { return }
         // A session that starts or ends, or a new order, needs a rebuild.
         // So does the first answer about the limits.
-        let limits = limits()
-        limitsView.show(limits)
+        let limits = limits(), use = todayUse()
+        limitsView.show(limits, use: use)
         let line = updateLine()
         if let line { updateView.show(line) }
-        if !sessionList.update(sessions) || limits.isEmpty != (limitsView.superview == nil)
+        if !sessionList.update(sessions) || (limits.isEmpty && use.isEmpty) != (limitsView.superview == nil)
             || (line == nil) != (updateView.superview == nil) { rebuildNow() }
     }
 
@@ -757,7 +770,7 @@ final class MenuPanelViewController: NSViewController {
         hint.preferredMaxLayoutWidth = 280
         hint.translatesAutoresizingMaskIntoConstraints = false
         let buttons = GuideButtons()
-        buttons.show(guide.isWelcome ? guide.buttons.filter { $0 != .quit } : []) // it is in the ⋯ menu, and four do not fit
+        buttons.show(guide.isWelcome ? guide.buttons.filter { $0 != .quit } : []) // it is in the ⋯ menu, and five do not fit
         buttons.clicked = { [weak self] in self?.guideClicked($0) }
         buttons.translatesAutoresizingMaskIntoConstraints = false
         [mark, title, hint, buttons].forEach(holder.addSubview)
@@ -786,7 +799,7 @@ final class MenuPanelViewController: NSViewController {
         let left = panelLabel("Today " + Format.tokens(s.today.total) + " tokens",
                               font: .monospacedDigitSystemFont(ofSize: 12, weight: .regular),
                               color: .secondaryLabelColor)
-        let right = panelLabel(s.todayCost.total <= 0 ? "" : s.agents == [.pi] ? cost : "Pi " + cost,
+        let right = panelLabel(s.todayCost.total <= 0 ? "" : s.agents.count == 1 ? cost : s.costOwner + " " + cost,
                                font: .monospacedDigitSystemFont(ofSize: 12, weight: .regular),
                                color: .secondaryLabelColor)
         [line, left, right].forEach(holder.addSubview)

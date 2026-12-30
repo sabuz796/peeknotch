@@ -35,7 +35,7 @@ final class LanguageMarksTests: XCTestCase {
             "GLM-5.3": "zdotai", "minimaxai/minimax-m3.1-flash": "minimax", "muse-spark-1.3-contributor-free": "meta",
             "nvidia/llama-3.3-nemotron-super:free": "nvidia", "kimi-k3": "kimi", "google/gemini-3-pro": "googlegemini",
             "ollama/qwen4:8b": "qwen", "mistral-large": "mistralai", "llama3:8b": "meta",
-            "gpt-6-luna": "codex",
+            "gpt-6-luna": "codex", "big-pickle": "opencode",
         ]
         for (model, asset) in expected {
             XCTAssertEqual(LanguageMarks.mark(forModel: model)?.asset, "models/" + asset, model)

@@ -385,12 +385,32 @@ final class ClaudeTests: XCTestCase {
         bar.limits = [PlanLimit(kind: .session, percent: 11, resetsAt: soon)]
         bar.update(rows: [], asks: [])
         XCTAssertFalse(bar.view.limits.isHidden)
-        XCTAssertEqual(bar.view.limits.rows.map(\.isHidden), [false, true, true, true, true])
+        XCTAssertEqual(bar.view.limits.rows.map(\.isHidden), [false, true, true, true, true, true, true, true])
         XCTAssertEqual(bar.view.limits.rows[0].percent.stringValue, "11%")
         XCTAssertEqual(bar.view.count.stringValue, "")
         bar.limits = [PlanLimit(kind: .session, percent: 100, resetsAt: soon)]
         bar.update(rows: [], asks: [])
         XCTAssertEqual(bar.view.count.stringValue, "2h 5m")
+    }
+
+    func testAChosenAgentWithoutLimitsShowsTodaysUse() {
+        let claude = [PlanLimit(kind: .session, percent: 11, resetsAt: nil)]
+        XCTAssertEqual(PlanLimits.shown(chosen: [:], limits: claude), [.claude], "nobody chose")
+        XCTAssertEqual(PlanLimits.shown(chosen: [.claude: false, .openCode: true], limits: claude), [.openCode])
+        let bar = bar()
+        bar.update(rows: [], asks: [])
+        bar.mouse = { NSPoint(x: bar.view.window!.frame.midX, y: bar.view.window!.frame.midY) }
+        bar.setHovered(true)
+        bar.todayUse = [.pi: "118.0K tokens · $0.59"]
+        for _ in 1...2 {
+            bar.update(rows: [], asks: [])
+            XCTAssertFalse(bar.view.limits.isHidden)
+            XCTAssertEqual(bar.view.limits.rows.filter { !$0.isHidden }.count, 0)
+            XCTAssertEqual(bar.view.limits.use.filter { !$0.isHidden }.map(\.reset.stringValue), ["118.0K tokens · $0.59"])
+        }
+        bar.todayUse = [:]
+        bar.update(rows: [], asks: [])
+        XCTAssertTrue(bar.view.limits.isHidden)
     }
 
     func testNewsOpensTheBarUntilOKAndNeverOverAQuestion() {

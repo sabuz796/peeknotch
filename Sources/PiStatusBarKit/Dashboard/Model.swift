@@ -72,12 +72,13 @@ enum StatsRange: String, Codable, CaseIterable {
 
 // Whose transcripts a number comes from.
 enum Agent: String, Codable, CaseIterable {
-    case claude, pi, codex
+    case claude, pi, codex, openCode = "opencode"
     var label: String {
         switch self {
         case .claude: "Claude"
         case .pi: "Pi"
         case .codex: "Codex"
+        case .openCode: "OpenCode"
         }
     }
 }
@@ -150,10 +151,17 @@ struct DashboardSnapshot: Equatable {
     var parts: [Agent: Int] = [:] // of the tokens
     // Every followed agent's, whichever is picked.
     var today = TokenTotals(), todayCost = CostTotals()
+    var todayBy: [Agent: DayUsage] = [:]
 
     var showsAll: Bool { shown == nil && agents.count > 1 }
     // A plan has no price per token, so with Claude or Codex in it a list ranks by tokens.
-    var metric: Metric { shown ?? agents.first == .pi && !showsAll ? Metric(costTotal: cost.total) : .tokens }
+    var metric: Metric { !showsAll && (shown ?? agents.first).map(Self.paid.contains) == true ? Metric(costTotal: cost.total) : .tokens }
+    // The agents that say what a reply cost, and whose cost a sum of all is.
+    private static let paid: Set<Agent> = [.pi, .openCode]
+    var costOwner: String {
+        let owners = agents.intersection(Self.paid)
+        return owners.count == 1 ? owners.first!.label : "API"
+    }
 }
 
 enum Metric {

@@ -5,7 +5,8 @@ Issues and pull requests are welcome. CI runs `./scripts/check.sh`; run it befor
 ## How it works
 
 Two small programs, talking through files. No server, no ports. The app itself goes online only for
-its own updates; for Claude's limits it runs the `claude` command, which asks Anthropic. Codex's are in its own logs.
+its own updates; for the limits it runs the `claude` command, which asks Anthropic, and OpenCode's
+program, which asks OpenCode. Codex's are in its own logs.
 
 ```
   Pi (running your agent)
@@ -31,10 +32,10 @@ your user account (0700), so other accounts on the machine cannot read your sess
 log.
 
 The app also looks after itself: it quits when no Pi process is left, unless
-it follows Claude Code or Codex too: nothing would start it again, so then it stays, hidden. With **Hide After 5 Minutes** on, the
+it follows another agent too: nothing would start it again, so then it stays, hidden. With **Hide After 5 Minutes** on, the
 bot goes away after 5 minutes in which no session is working or waiting for you (counted from when you
 last opened the app or changed a setting). In the notch bar the app keeps running, hidden, so the mouse
-can still open it; in the menu bar it quits, or hides if it follows Claude Code or Codex. The Pi extension brings it back
+can still open it; in the menu bar it quits, or hides if it follows another agent too. The Pi extension brings it back
 the moment Pi starts a run or asks you something. It will not start a second copy of itself, and it cleans up session files belonging to processes that are gone.
 
 ## The code
@@ -86,6 +87,8 @@ land untested.
 | `Sources/PiStatusBarKit/StatusController+Panel.swift` | Opening and closing the panel, session order, the settings |
 | `Sources/PiStatusBarKit/StatusController+Claude.swift` | Following Claude Code: its sessions, limits, resets, and Open at Login |
 | `Sources/PiStatusBarKit/StatusController+Codex.swift` | Following Codex: its sessions and opening its app |
+| `Sources/PiStatusBarKit/StatusController+OpenCode.swift` | Following OpenCode: its sessions and limits |
+| `Sources/PiStatusBarKit/Processes.swift` | What the kernel says about running programs, for Codex and OpenCode |
 | `Sources/PiStatusBarKit/Limits.swift` | A plan's limit, its reset and the bars, for Claude and Codex |
 | `Sources/PiStatusBarKit/Guide.swift` | What is installed, and the welcome and ready cards for a Mac with no session |
 | `Sources/PiStatusBarKit/SessionRules.swift` | The rules for what counts as alive, stale or finished |
@@ -98,6 +101,7 @@ land untested.
 | `Sources/PiStatusBarKit/Notch/` | The notch bar: its rules (`NotchRules`), its window (`NotchController`) and its contents (`NotchView`) |
 | `Sources/PiStatusBarKit/Claude/` | Reading Claude's session files (`ClaudeSessions`), the tool it is using and what it left in the background (`ClaudeActivity`) and limits (`ClaudeUsage`), and the confetti |
 | `Sources/PiStatusBarKit/Codex/` | Finding a running Codex and its sessions (`CodexSessions`), and reading its logs (`CodexLog`) |
+| `Sources/PiStatusBarKit/OpenCode/` | OpenCode's open sessions (`OpenCodeSessions`), the limits of its paid plan (`OpenCodeLimits`), and reading its database (`Database`) |
 | `Sources/PiStatusBarKit/TouchBar.swift` | The Touch Bar bot: the private Control Strip calls, the hardware check, the bar it opens |
 | `Sources/PiStatusBarKit/MenuPanel.swift` | The panel: the Now/Dashboard switch, session rows, the ⋯ menu |
 | `Sources/PiStatusBarKit/Sounds.swift` | The two notification sounds and when they fire |

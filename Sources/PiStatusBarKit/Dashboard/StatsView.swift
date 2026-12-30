@@ -151,7 +151,7 @@ final class StatsView: NSView {
     // Values in the label colour, words in secondary, so the numbers lead.
     private func factsLine(_ s: DashboardSnapshot) -> NSAttributedString {
         var parts: [(String, String)] = []
-        if s.cost.total > 0 { parts.append((Format.cost(s.cost.total), s.showsAll ? "Pi cost" : "cost")) }
+        if s.cost.total > 0 { parts.append((Format.cost(s.cost.total), s.showsAll ? s.costOwner + " cost" : "cost")) }
         parts.append((Format.count(s.sessions), s.sessions == 1 ? "session" : "sessions"))
         parts.append((Format.count(s.activeDays), s.activeDays == 1 ? "active day" : "active days"))
         let out = NSMutableAttributedString()

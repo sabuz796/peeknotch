@@ -29,6 +29,7 @@ extension PlanLimits {
 
 // Asks the `claude` command for the limits now and then. It signs itself in, so
 // no login ever passes through this app, and a question costs none of the limit.
+// OpenCode is asked in the same rhythm (OpenCodeLimits).
 final class ClaudeUsage {
     private(set) var limits: [PlanLimit] = []
     private var askedAt = 0.0, answeredAt = 0.0
@@ -38,11 +39,17 @@ final class ClaudeUsage {
 
     var wasReset: ([PlanLimit.Kind]) -> Void = { _ in }
     var ask: (@escaping (Data?) -> Void) -> Void = ClaudeUsage.runClaude
+    var parse: (Data) -> [PlanLimit]? = { PlanLimits.parse($0) }
 
     // Every 5 minutes; every minute while someone looks; and soon after a reset
     // is due, until Claude confirms it. Not for long, though: signed out or
     // offline, it never does.
-    func tick(now: Double, watched: Bool) {
+    func tick(now: Double, watched: Bool, canAsk: Bool = true) {
+        guard canAsk else {
+            let kinds = PlanLimits.expire(&limits, now: now)
+            if !kinds.isEmpty { wasReset(kinds) }
+            return
+        }
         let due = limits.contains { ($0.resetsAt ?? .infinity) + 5 <= now }
         let gap: Double = due && tries < 5 ? 30 : watched ? 60 : 300
         guard !isAsking, now - askedAt >= gap || now < askedAt else { return }
@@ -54,7 +61,7 @@ final class ClaudeUsage {
             guard let self else { return }
             self.isAsking = false
             guard asked == self.generation else { return }
-            guard let new = output.flatMap(PlanLimits.parse) else {
+            guard let new = output.flatMap(self.parse) else {
                 // Signed out, or offline: a short gap keeps the last answer.
                 if now - self.answeredAt > 86400 { self.limits = [] }
                 return

@@ -40,10 +40,12 @@ final class DashboardStore {
     // Queue-confined result of the last pass, used for publication and checks.
     private(set) var lastPassSnapshot = DashboardSnapshot()
 
-    init(cachePath: String, sessionRoot: String, claudeRoot: String? = nil, codexRoot: String? = nil) {
+    init(cachePath: String, sessionRoot: String, claudeRoot: String? = nil, codexRoot: String? = nil,
+         openCodePath: String? = nil) {
         self.cachePath = cachePath
         self.scanners = [Scanner(rootDir: sessionRoot)] + (claudeRoot.map { [Scanner(rootDir: $0, agent: .claude)] } ?? [])
             + (codexRoot.map { [Scanner(rootDir: $0, agent: .codex)] } ?? [])
+            + (openCodePath.map { [OpenCodeScanner(path: $0)] } ?? [])
         // Queue-confined load, enqueued before any refresh so the first pass
         // still starts from the saved cursors instead of a cold rescan. The
         // file grows with history, so it is never decoded on the main thread.

@@ -14,6 +14,10 @@ let claudeSessionDir = (NSHomeDirectory() as NSString).appendingPathComponent(".
 let claudeProjectDir = (NSHomeDirectory() as NSString).appendingPathComponent(".claude/projects")
 // Codex's folder: its session logs, read for numbers, names and times only.
 let codexDir = (NSHomeDirectory() as NSString).appendingPathComponent(".codex")
+// OpenCode's folder: its database, read for numbers, names and times only, and the
+// list of the sessions its CLI has open.
+let openCodeDir = (NSHomeDirectory() as NSString).appendingPathComponent(".local/share/opencode")
+let openCodeTabsPath = (NSHomeDirectory() as NSString).appendingPathComponent(".local/state/opencode/latest/tui/tabs.json")
 let dashboardCachePath = (stateRootDir as NSString).appendingPathComponent("dashboard-cache.json")
 // Drop point when a click-to-focus command fails: the extension re-detects
 // its pane ids immediately, because a failed focus usually means a stale id.

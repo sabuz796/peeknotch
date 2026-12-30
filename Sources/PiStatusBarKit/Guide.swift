@@ -1,11 +1,12 @@
 import Cocoa
 
-// What to tell someone with no session: to install Pi, Claude Code or Codex, or to
-// start the one they have. Without it the app would only leave again. An update
+// What to tell someone with no session: to install one of the agents, or to start
+// the one they have. Without it the app would only leave again. An update
 // uses the same card.
 struct Guide: Equatable {
     enum Button: String {
-        case getPi = "Get Pi", getClaude = "Get Claude", getCodex = "Get Codex", quit = "Quit", login = "Open at Login", ok = "OK"
+        case getPi = "Pi", getClaude = "Claude", getCodex = "Codex", getOpenCode = "OpenCode" // five have to fit in one row
+        case quit = "Quit", login = "Open at Login", ok = "OK"
         case update = "Update", install = "Install and Relaunch", relaunch = "Relaunch", later = "Later", cancel = "Cancel", retry = "Try Again"
     }
     let title: String, text: String, buttons: [Button]
@@ -17,8 +18,8 @@ struct Guide: Equatable {
 extension Guide {
     init(followed: Set<SessionSource>) {
         guard !followed.isEmpty else {
-            self.init(title: "Welcome to PeekNotch", text: "I show your Pi, Claude Code and Codex sessions up here. Install one of them to begin.",
-                      buttons: [.getPi, .getClaude, .getCodex, .quit])
+            self.init(title: "Welcome to PeekNotch", text: "I show your Pi, Claude Code, Codex and OpenCode sessions up here. Get one of them to begin:",
+                      buttons: [.getPi, .getClaude, .getCodex, .getOpenCode, .quit])
             return
         }
         let what: String
@@ -28,6 +29,8 @@ extension Guide {
         case [.claudeApp]: what = "Start a Code session in the Claude app"
         case [.codexCLI]: what = "Start Codex in your terminal"
         case [.codexApp]: what = "Start a task in the Codex app"
+        case [.openCodeCLI]: what = "Start OpenCode in your terminal"
+        case [.openCodeApp]: what = "Start a session in the OpenCode app"
         default:
             let names = SessionSource.allCases.filter(followed.contains).map { $0.isApp ? "the \($0.agent.label) app" : $0.title }
             what = "Start " + names.dropLast().joined(separator: ", ") + " or " + names[names.count - 1]
@@ -62,13 +65,17 @@ extension StatusController {
     // Not ~/.pi, which this app makes too.
     static func findInstalled(home: String = NSHomeDirectory(), folders: [String]? = nil,
                               claudeApp: Bool = NSWorkspace.shared.urlForApplication(withBundleIdentifier: claudeAppID) != nil,
-                              codexApp: Bool = NSWorkspace.shared.urlForApplication(withBundleIdentifier: codexAppID) != nil) -> Set<SessionSource> {
+                              codexApp: Bool = NSWorkspace.shared.urlForApplication(withBundleIdentifier: codexAppID) != nil,
+                              openCodeApp: Bool = NSWorkspace.shared.urlForApplication(withBundleIdentifier: openCodeAppID) != nil) -> Set<SessionSource> {
         let files = FileManager.default, folders = folders ?? ClaudeUsage.folders(home: home)
         func has(_ program: String) -> Bool { folders.contains { files.isExecutableFile(atPath: $0 + "/" + program) } }
-        var found: Set<SessionSource> = Set((claudeApp ? [.claudeApp] : []) + (codexApp ? [.codexApp] : []))
+        var found: Set<SessionSource> = Set((claudeApp ? [.claudeApp] : []) + (codexApp ? [.codexApp] : [])
+                                       + (openCodeApp ? [.openCodeApp] : []))
         if has("pi") || files.fileExists(atPath: home + "/.pi/agent/sessions") { found.insert(.pi) }
         if has("claude") || (!claudeApp && files.fileExists(atPath: home + "/.claude/sessions")) { found.insert(.claudeCLI) }
         if has("codex") || (!codexApp && files.fileExists(atPath: home + "/.codex/sessions")) { found.insert(.codexCLI) }
+        if has("opencode") || files.isExecutableFile(atPath: home + "/.opencode/bin/opencode")
+            || (!openCodeApp && files.fileExists(atPath: home + "/.local/share/opencode/opencode.db")) { found.insert(.openCodeCLI) }
         return found
     }
 
@@ -112,6 +119,7 @@ extension StatusController {
         case .getPi: open("https://pi.dev")
         case .getClaude: open("https://claude.com/product/claude-code")
         case .getCodex: open("https://openai.com/codex/")
+        case .getOpenCode: open("https://opencode.ai")
         case .quit: quit()
         case .login: if !opensAtLogin { toggleOpenAtLogin() }
         default: updates.click(button)

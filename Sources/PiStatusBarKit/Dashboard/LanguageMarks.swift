@@ -54,6 +54,7 @@ enum LanguageMarks {
         ("claude", "claude"), ("deepseek", "deepseek"), ("glm", "zdotai"), ("minimax", "minimax"),
         ("mimo", "xiaomi"), ("nemotron", "nvidia"), ("kimi", "kimi"), ("gemini", "googlegemini"),
         ("qwen", "qwen"), ("mistral", "mistralai"), ("muse", "meta"), ("llama", "meta"), ("gpt", "codex"), ("codex", "codex"),
+        ("pickle", "opencode"),
     ]
     static let modelSymbol = "cpu"
 

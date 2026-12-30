@@ -183,6 +183,8 @@ final class CodexTests: XCTestCase {
         XCTAssertEqual(limits(#"{"limit_id":"codex","primary":{"used_percent":1.5,"window_minutes":300,"resets_at":1800977428},"secondary":{"used_percent":140,"window_minutes":10080,"resets_at":null}}"#),
                        ["Codex 5-hour 1.5 1800977428.0", "Codex weekly 100.0 0.0"])
         XCTAssertEqual(limits(#"{"primary":{"used_percent":1,"window_minutes":43200,"resets_at":1800977428},"secondary":null}"#), ["Codex monthly 1.0 1800977428.0"])
+        XCTAssertEqual(limits(#"{"limit_id":"codex","plan_type":"pro","primary":{"used_percent":12,"window_minutes":10080,"resets_at":1800977428},"secondary":null}"#),
+                       ["Codex weekly 12.0 1800977428.0"], "Pro has no 5-hour one")
         XCTAssertNil(limits(#"{"limit_id":"premium","primary":{"used_percent":1,"window_minutes":300}}"#))
         XCTAssertNil(limits(#"{"primary":{"used_percent":1,"window_minutes":7}}"#), "one we have no words for")
     }
@@ -216,6 +218,9 @@ final class CodexTests: XCTestCase {
         XCTAssertEqual(PlanLimits.news([.codexMonthly]).title, "Your Codex monthly limit just reset")
         XCTAssertEqual(PlanLimits.news([.codexMonthly]).text, "A fresh month of Codex starts now.")
         XCTAssertEqual(PlanLimits.news([.weekly, .codexWeekly]).title, "Your limits just reset")
+        XCTAssertEqual(PlanLimits.news([.weekly, .codexWeekly]).text, "Claude and Codex start fresh again.")
+        XCTAssertEqual(PlanLimits.news([.openCodeWeekly, .codexWeekly, .weekly]).text, "Claude, Codex and OpenCode start fresh again.")
+        XCTAssertEqual(PlanLimits.news([.openCodeSession]).title, "Your OpenCode 5-hour limit just reset")
         let far = PlanLimits.resetText(now + 20 * 86400, now: now, timeZone: TimeZone(identifier: "UTC")!, locale: Locale(identifier: "en_US"))
         XCTAssertEqual(far, "Resets Jan 19", "a weekday would not say which")
     }

@@ -16,10 +16,10 @@ the job is done.
 ## What it does for you
 
 - **Shows all your sessions.** Rest the mouse on the notch and they are all there, working or not.
-- **Takes you there in one click.** Click a session to open its terminal, or the Claude or Codex app.
+- **Takes you there in one click.** Click a session to open its terminal, or the Claude, Codex or OpenCode app.
 - **Tells you when a task is done.** The notch opens by itself for 30 seconds, with a button to go back.
 - **Asks before risky commands.** When Pi wants to delete a folder or use `sudo`, you click **Allow** or **Deny**.
-- **Shows your Claude and Codex limits.** See how much you have used and when it resets. A reset even brings confetti.
+- **Shows the limits of your plans.** For Claude, Codex and OpenCode Go, see how much you have used and when it resets. A reset even brings confetti.
 - **Adds up your usage.** The Dashboard counts tokens by day, model, project and more.
 
 ## Which agents it follows
@@ -29,12 +29,12 @@ the job is done.
 | **Pi** | ✅ Works, tested |
 | **Claude Code**, in the terminal and in the Claude app | ✅ Works, tested |
 | **Codex**, in the terminal and in the Codex app | ✅ Works, tested |
-| **OpenCode**, in the terminal and in its app | 🔜 Coming |
+| **OpenCode**, in the terminal and in its app | ✅ Works, tested |
 | **Antigravity** | 🔜 Coming |
 
 ## Install
 
-You need a Mac with macOS 13 or newer, and Pi, Claude Code or Codex.
+You need a Mac with macOS 13 or newer, and Pi, Claude Code, Codex or OpenCode.
 
 **With Homebrew.** Paste this into Terminal:
 
@@ -51,7 +51,7 @@ brew install --cask sabuz796/tap/peeknotch
 **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. On macOS 13 or 14 you can also
 right-click the app and choose **Open**.
 
-That's it. Start Pi, Claude Code or Codex, and the bot comes to life. If you don't use Pi, turn on **Open at
+That's it. Start Pi, Claude Code, Codex or OpenCode, and the bot comes to life. If you don't use Pi, turn on **Open at
 Login** so PeekNotch is there every day.
 
 *Had Pi Status Bar before? This is the same app with a new name. Quit the old one first, and delete it if
@@ -67,9 +67,10 @@ and it never asks for or reads your logins. Your agents still talk to their own 
 - **Pi:** a small add-on tells PeekNotch what Pi is doing. The Dashboard also counts from Pi's history files.
 - **Claude Code:** its status and history files. PeekNotch changes nothing in them.
 - **Codex:** its session logs. PeekNotch changes nothing in them either.
+- **OpenCode:** its session database, opened to read only.
 
 Those history files hold your conversations too. PeekNotch takes only names and numbers from them, such as
-the project, the model, the tool in use and the token count. What you said with Claude or Codex is never saved or shown.
+the project, the model, the tool in use and the token count. What you said with Claude, Codex or OpenCode is never saved or shown.
 
 **What it saves**
 
@@ -85,9 +86,9 @@ All of this sits in `~/.pi/statusbar`, a folder other users of your Mac cannot o
 - **For updates:** once a day it asks GitHub if there is a new version. It sends nothing about your sessions.
   GitHub sees only what any website sees, such as your internet address and the app's version. Nothing is
   downloaded until you click **Update**. To turn the check off, go to **Help > Check Every Day**.
-- **For your Claude limits:** it runs Claude's own `claude` command, which asks Anthropic. To turn it
-  off, go to **Limits > Show Limits**. Codex's limits are already in its logs, so nothing
-  is asked for them.
+- **For your limits:** it runs Claude's own `claude` command, which asks Anthropic, and OpenCode's own program, which
+  asks OpenCode if you are signed in there. PeekNotch never sees your login. To turn it off, untick
+  the agent under **Limits**. Codex's limits are already in its logs, so nothing is asked for them.
 
 ## Good to know
 

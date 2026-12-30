@@ -1,5 +1,4 @@
 import Foundation
-import Darwin
 
 // Codex's sessions, next to Pi's and Claude's. Codex keeps no file that says who
 // runs, but a running Codex holds the log of each of its sessions open. So the app
@@ -80,12 +79,8 @@ final class CodexSessions {
     // they are as fresh as its last one.
     private func note(_ log: CodexLog, now: Double) {
         guard let new = log.limits, new.at > limitsAt else { return }
-        (limits, limitsAt) = (Self.current(new.all, now: now), new.at)
-    }
-
-    // One whose time has passed is empty again until the next prompt starts it.
-    private static func current(_ limits: [PlanLimit], now: Double) -> [PlanLimit] {
-        limits.map { ($0.resetsAt ?? .infinity) <= now ? PlanLimit(kind: $0.kind, percent: 0, resetsAt: nil) : $0 }
+        (limits, limitsAt) = (new.all, new.at)
+        _ = PlanLimits.expire(&limits, now: now) // long past, and no news
     }
 
     func tickLimits(now: Double) {
@@ -98,11 +93,8 @@ final class CodexSessions {
                 note(log, now: now)
             }
         }
-        let next = Self.current(limits, now: now)
-        guard next != limits else { return }
-        let kinds = zip(limits, next).filter { $0 != $1 }.map(\.0.kind)
-        limits = next
-        wasReset(kinds)
+        let kinds = PlanLimits.expire(&limits, now: now)
+        if !kinds.isEmpty { wasReset(kinds) }
     }
 
     func forgetLimits() { (limits, limitsAt, soughtAt) = ([], 0, 0) }
@@ -142,10 +134,10 @@ extension Session {
 extension CodexProcess {
     // Every Codex of this user, with what it holds open in its folder.
     static func running(root: String) -> [CodexProcess] {
-        pids(PROC_UID_ONLY, getuid()).filter { name($0) == "codex" }.compactMap { pid in
-            guard let info = info(pid) else { return nil }
-            let files = openFiles(pid)
-            return CodexProcess(pid: pid, start: start(info), hasTerminal: info.e_tdev != UInt32.max, cwd: folder(pid),
+        Processes.all().filter { Processes.name($0) == "codex" }.compactMap { pid in
+            guard let info = Processes.info(pid) else { return nil }
+            let files = Processes.openFiles(pid)
+            return CodexProcess(pid: pid, start: Processes.start(info), hasTerminal: Processes.hasTerminal(info), cwd: Processes.folder(pid),
                                 logs: Set(files.filter { $0.hasPrefix(root + "/sessions/") && $0.hasSuffix(".jsonl") }).sorted(), // it can hold one twice
                                 isSession: files.contains { $0.hasPrefix(root + "/thread-writer-locks/") })
         }
@@ -156,52 +148,10 @@ extension CodexProcess {
     // shortcut: the app runs all its sessions in one program, so a command in one
     // can hide that another waits for you, until that command ends.
     static func hasStartedCommand(_ pid: Int32, since: Double) -> Bool {
-        pids(PROC_PPID_ONLY, UInt32(pid)).contains { child in
-            guard let info = info(child), start(info) >= since - 0.5 else { return false }
-            let name = name(child)
+        Processes.children(pid).contains { child in
+            guard let info = Processes.info(child), Processes.start(info) >= since - 0.5 else { return false }
+            let name = Processes.name(child)
             return !name.hasPrefix("codex") && name != "node_repl"
         }
-    }
-
-    private static func pids(_ kind: Int32, _ value: UInt32) -> [Int32] {
-        var list = [Int32](repeating: 0, count: 4096)
-        let bytes = proc_listpids(UInt32(kind), value, &list, Int32(list.count * MemoryLayout<Int32>.size))
-        return list.prefix(max(0, Int(bytes)) / MemoryLayout<Int32>.size).filter { $0 > 0 }
-    }
-
-    private static func name(_ pid: Int32) -> String {
-        var name = [CChar](repeating: 0, count: 64)
-        return proc_name(pid, &name, 64) > 0 ? String(cString: name) : ""
-    }
-
-    private static func info(_ pid: Int32) -> proc_bsdinfo? {
-        var info = proc_bsdinfo()
-        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
-        return proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size ? info : nil
-    }
-    private static func start(_ info: proc_bsdinfo) -> Double { Double(info.pbi_start_tvsec) + Double(info.pbi_start_tvusec) / 1e6 }
-
-    private static func folder(_ pid: Int32) -> String {
-        var info = proc_vnodepathinfo()
-        let size = Int32(MemoryLayout<proc_vnodepathinfo>.size)
-        guard proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, size) == size else { return "" }
-        return text(&info.pvi_cdir.vip_path)
-    }
-
-    private static func openFiles(_ pid: Int32) -> [String] {
-        let each = MemoryLayout<proc_fdinfo>.stride
-        var list = [proc_fdinfo](repeating: proc_fdinfo(), count: max(0, Int(proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0))) / each)
-        let bytes = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, &list, Int32(list.count * each))
-        return list.prefix(max(0, Int(bytes)) / each).filter { $0.proc_fdtype == UInt32(PROX_FDTYPE_VNODE) }.compactMap { file in
-            var info = vnode_fdinfowithpath()
-            let size = Int32(MemoryLayout<vnode_fdinfowithpath>.size)
-            guard proc_pidfdinfo(pid, file.proc_fd, PROC_PIDFDVNODEPATHINFO, &info, size) == size else { return nil }
-            return text(&info.pvip.vip_path)
-        }
-    }
-
-    // The kernel's fixed field of characters.
-    private static func text<T>(_ field: inout T) -> String {
-        withUnsafeBytes(of: &field) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
     }
 }
