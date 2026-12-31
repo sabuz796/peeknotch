@@ -75,7 +75,8 @@ Move the mouse over it to see every open session, also one you have not used yet
 to it, in its terminal or in the Claude, Codex or OpenCode app. For Antigravity its app comes to the front.
 
 Every session that works or waits for you is always in the list, here and in the panel. Idle ones fill it up to three rows, the latest first;
-the others are behind one line, like **3 more idle**. Click it to see them all, and again to fold them. They also fold when
+the others are behind one line, like **3 more idle**. A session idle for two hours always goes behind that line, and after 24 hours it leaves
+the list until you use it again. Click the line to see them all, and again to fold them. A long list scrolls. They also fold when
 the bar or the panel closes.
 
 When a turn finishes, the bar opens by itself for 30 seconds, also over a full-screen app: only the

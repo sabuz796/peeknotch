@@ -252,11 +252,12 @@ final class SessionListView: NSStackView {
     }
     required init?(coder: NSCoder) { fatalError("not supported") }
 
-    // How many rows always show: all that work or wait, and idle ones up to
-    // three. A single row left over shows too; the line would save next to nothing.
+    // How many rows always show: all that work or wait, and up to three with the idle
+    // ones that are not old. A single row left over shows too, unless it is old; the
+    // line would save next to nothing.
     static func above(_ sessions: [MenuPanelViewController.SessionRow]) -> Int {
-        let n = max(3, sessions.filter { $0.bot != .idle }.count)
-        return sessions.count > n + 1 ? n : sessions.count
+        let n = max(3, sessions.filter { $0.bot != .idle }.count), new = sessions.filter { !$0.isOld }.count
+        return new == n + 1 && new == sessions.count ? new : min(n, new)
     }
 
     func rebuild(_ sessions: [MenuPanelViewController.SessionRow]) {
@@ -383,18 +384,27 @@ final class SessionListView: NSStackView {
     }
 }
 
-// The list in a box no taller than there is room for; a longer one scrolls.
+// The list in a box of the line with six rows and a half, or less where there is no room; a longer
+// one scrolls. The half row and the scroll bar, which stays, say that there is more.
 final class SessionListBox: NSScrollView {
+    static let tallest = SessionListView.foldHeight + 6.5 * SessionListView.rowHeight
     let list = SessionListView()
+    // macOS sets this again when a mouse is plugged in.
+    override var scrollerStyle: NSScroller.Style { get { super.scrollerStyle } set { super.scrollerStyle = .legacy } }
+    private final class Bar: NSScroller {
+        override func drawKnobSlot(in slotRect: NSRect, highlight flag: Bool) {} // only the knob, on black
+    }
     private lazy var tall = heightAnchor.constraint(equalToConstant: 0)
     var height: CGFloat { tall.constant }
 
     init() {
         super.init(frame: .zero)
         drawsBackground = false
+        verticalScroller = Bar()
+        verticalScroller?.controlSize = .mini
         hasVerticalScroller = true
         autohidesScrollers = true
-        scrollerStyle = .overlay
+        scrollerStyle = .legacy
         verticalScrollElasticity = .none
         let page = FlippedView()
         for v in [self, page, list] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false }
@@ -414,7 +424,7 @@ final class SessionListBox: NSScrollView {
     required init?(coder: NSCoder) { fatalError("not supported") }
 
     func fit(_ room: CGFloat) {
-        let height = min(list.height, max(SessionListView.rowHeight, room))
+        let height = min(list.height, Self.tallest, max(SessionListView.rowHeight, room))
         if tall.constant != height { tall.constant = height }
     }
 }
@@ -427,9 +437,10 @@ final class MenuPanelViewController: NSViewController {
     // bot is SessionReading.botState of the session's effective state; activity
     // is the reading's one-line text; focusHint is the row's tooltip, empty
     // when the session has no terminal to focus; badge is the red ! or green tick;
-    // orb is the row's mark; agent picks the logo before the name.
+    // orb is the row's mark; agent picks the logo before the name;
+    // isOld hides it behind the line.
     typealias SessionRow = (bot: BotState, name: String, activity: String, elapsed: String, id: String,
-                            focusHint: String, badge: BotBadge?, orb: Look, agent: Agent)
+                            focusHint: String, badge: BotBadge?, orb: Look, agent: Agent, isOld: Bool)
 
     struct TouchBarSettings {
         var on: Bool

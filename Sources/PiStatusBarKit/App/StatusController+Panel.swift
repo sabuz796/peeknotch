@@ -76,7 +76,7 @@ extension StatusController {
     }
 
     // Sessions that need the user come first, then work, then idle; ties by
-    // recency.
+    // recency. An idle one is old after two hours, and after a day it has no row.
     static func panelRows(_ sessions: [Session], finishedAt: [String: Double] = [:],
                           now: Double) -> [MenuPanelViewController.SessionRow] {
         sessions.map { s in
@@ -85,8 +85,10 @@ extension StatusController {
         }.sorted { a, b in
             let pa = SessionReading.priority(of: a.1.effective), pb = SessionReading.priority(of: b.1.effective)
             return pa == pb ? a.0.ts > b.0.ts : pa > pb
-        }.map { s, r in
+        }.compactMap { s, r in
             let bot = SessionReading.botState(of: r.effective)
+            let idleFor = bot == .idle ? now - s.ts : 0
+            if idleFor >= 86_400 { return nil }
             // A row named by its first prompt says which project it is in.
             // The others' names say little about where, and their rows which one it is.
             let project = s.source == .pi && r.name == SessionReading.shortName(s) ? "" : s.project
@@ -94,7 +96,7 @@ extension StatusController {
             let rested = bot == .idle ? SessionReading.rested(since: s.ts, now: now) : ""
             return (bot, r.name, SessionReading.joined([source, project, r.sub, rested], separator: " · "), r.elapsed, s.id, focusHint(s),
                     SessionReading.badge(bot, finishedAt: finishedAt[s.id], now: now),
-                    SessionReading.orbState(of: r.effective, label: s.label), s.source.agent)
+                    SessionReading.orbState(of: r.effective, label: s.label), s.source.agent, idleFor >= 7200)
         }
     }
 

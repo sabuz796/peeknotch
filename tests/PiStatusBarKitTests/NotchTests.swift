@@ -106,7 +106,7 @@ final class NotchTests: XCTestCase {
     // MARK: the bar
 
     private func row(_ id: String, _ bot: BotState) -> MenuPanelViewController.SessionRow {
-        (bot, id, "Editing", "", id, "", nil, .idle, .pi)
+        (bot, id, "Editing", "", id, "", nil, .idle, .pi, false)
     }
 
     private func makeBar() -> (NotchController, () -> [String], (Double) -> Void) {
@@ -479,7 +479,7 @@ final class NotchTests: XCTestCase {
 
     func testALongListScrollsAndLeavesTheLimitsOnScreen() {
         func rows(_ n: Int) -> [MenuPanelViewController.SessionRow] {
-            (0..<n).map { (.idle, "s\($0)", "Idle", "", "s\($0)", "", nil, .idle, .claude) }
+            (0..<n).map { (.idle, "s\($0)", "Idle", "", "s\($0)", "", nil, .idle, .claude, false) }
         }
         let bar = NotchController()
         bar.mouse = { bar.view.window.map { NSPoint(x: $0.frame.midX, y: $0.frame.midY) } ?? .zero }
@@ -495,13 +495,23 @@ final class NotchTests: XCTestCase {
         bar.view.list.fold.activate?()
         for _ in 1...2 {
             bar.update(rows: rows(60), asks: [])
-            XCTAssertEqual(bar.view.openHeight, bar.view.room, accuracy: 0.5, "a second tick changes nothing")
-            XCTAssertEqual(bar.view.listBox.height, bar.view.room - rest, accuracy: 0.5)
+            XCTAssertEqual(bar.view.listBox.height, 316, "six rows and a half with the line; a second tick changes nothing")
+            XCTAssertEqual(bar.view.openHeight, 316 + rest, accuracy: 0.5)
         }
+        let room = bar.view.room
+        bar.view.room = rest + 200
+        XCTAssertEqual(bar.view.openHeight, bar.view.room, accuracy: 0.5, "less on a small screen")
+        bar.view.room = room
+        XCTAssertEqual(bar.view.openHeight, 316 + rest, accuracy: 0.5)
         bar.view.layoutSubtreeIfNeeded()
         XCTAssertEqual(bar.view.list.frame.height, 2670, "every row and the line are there to scroll to")
         XCTAssertFalse(bar.view.limits.isHidden)
+        XCTAssertEqual(bar.view.listBox.verticalScroller?.isHidden, false, "the scroll bar stays")
+        bar.view.listBox.scrollerStyle = .overlay // as macOS does
+        XCTAssertEqual(bar.view.listBox.scrollerStyle, .legacy)
         bar.update(rows: rows(3), asks: [])
+        bar.view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(bar.view.listBox.verticalScroller?.isHidden, true)
         XCTAssertEqual(bar.view.listBox.height, 132)
     }
 

@@ -447,7 +447,7 @@ final class ClaudeTests: XCTestCase {
         let bar = bar()
         var went: [String] = []
         bar.focusRequested = { went.append($0) }
-        bar.update(rows: [(.idle, "Dark mode", "Claude CLI", "", "claude-1", "Bring its terminal to the front", nil, .idle, .claude)], asks: [])
+        bar.update(rows: [(.idle, "Dark mode", "Claude CLI", "", "claude-1", "Bring its terminal to the front", nil, .idle, .claude, false)], asks: [])
         XCTAssertEqual(bar.view.list.sessionViews["claude-1"]?.row.toolTip, "Bring its terminal to the front")
         bar.view.list.sessionViews["claude-1"]?.row.activate?()
         XCTAssertEqual(went, ["claude-1"])

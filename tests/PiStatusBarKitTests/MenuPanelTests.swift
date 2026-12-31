@@ -24,8 +24,8 @@ final class MenuPanelTests: XCTestCase {
 
     private func row(_ id: String, _ bot: BotState, _ activity: String, _ elapsed: String,
                      name: String? = nil, focusHint: String = "",
-                     badge: BotBadge? = nil, orb: Look = .idle) -> MenuPanelViewController.SessionRow {
-        (bot, name ?? id, activity, elapsed, id, focusHint, badge, orb, .pi)
+                     badge: BotBadge? = nil, orb: Look = .idle, isOld: Bool = false) -> MenuPanelViewController.SessionRow {
+        (bot, name ?? id, activity, elapsed, id, focusHint, badge, orb, .pi, isOld)
     }
 
     // MARK: panelRows
@@ -194,6 +194,24 @@ final class MenuPanelTests: XCTestCase {
         XCTAssertEqual(above(.waiting, .working, .idle, .idle, .idle), 3)
         XCTAssertEqual(above(.waiting, .working, .working, .working, .working), 5, "none that works or waits is hidden")
         XCTAssertEqual(above(.waiting, .working, .working, .working, .idle, .idle), 4)
+    }
+
+    func testAnIdleSessionHidesAfterTwoHoursAndGoesAfterADay() {
+        let list = SessionListView()
+        let idle = [session("new", "idle", ts: now), session("noon", "idle", ts: now - 3600), session("early", "idle", ts: now - 7199),
+                    session("yesterday", "idle", ts: now - 86_399)]
+        func shown(_ at: Double) -> [String] {
+            let rows = StatusController.panelRows(idle + [session("asks", "permission", ts: at - 10)], now: at)
+            if !list.update(rows) { list.rebuild(rows) }
+            return list.sessionOrder + (list.fold.superview == nil ? [] : [list.fold.accessibilityLabel() ?? ""])
+        }
+        XCTAssertEqual(shown(now), ["asks", "new", "noon", "2 more idle sessions"], "three rows at most, as before")
+        XCTAssertEqual(shown(now + 1), ["asks", "new", "noon", "1 more idle sessions"], "a day old: gone")
+        XCTAssertEqual(shown(now + 3599), ["asks", "new", "noon", "1 more idle sessions"])
+        for _ in 1...2 { XCTAssertEqual(shown(now + 3600), ["asks", "new", "2 more idle sessions"], "two hours") }
+        XCTAssertEqual(shown(now + 7200), ["asks", "3 more idle sessions"])
+        XCTAssertEqual(StatusController.panelRows(idle, now: now + 7200).map(\.id), ["new", "noon", "early"], "a click still shows them")
+        XCTAssertEqual(shown(now + 86_400), ["asks"])
     }
 
     // The click hands over only the id; StatusController reads the session's
