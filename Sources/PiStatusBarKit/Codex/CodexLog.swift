@@ -9,6 +9,7 @@ struct CodexLog {
     let path: String
     private(set) var id = "", cwd = ""
     private(set) var isSession = false // someone's own, not a script or a helper of Codex
+    private(set) var isCLI = false
     private(set) var startedAt = 0.0, endedAt = 0.0
     private(set) var isWorking = false
     private(set) var wasStopped = false // with Esc
@@ -18,6 +19,9 @@ struct CodexLog {
     private var size = 0, read = 0
 
     init(path: String) { self.path = path }
+
+    // Its id begins with the time it was made, in ms.
+    var madeAt: Double { Double(UInt64(id.filter { $0 != "-" }.prefix(12), radix: 16) ?? 0) / 1000 }
 
     // When its last turn began, or when it ended, if the start is too far back to be read.
     var usedAt: Double { startedAt > 0 ? startedAt : endedAt }
@@ -76,6 +80,7 @@ struct CodexLog {
             id = (payload["id"] as? String).flatMap(UUID.init(uuidString:))?.uuidString.lowercased() ?? ""
             cwd = payload["cwd"] as? String ?? ""
             isSession = !id.isEmpty && Self.isSession(payload)
+            isCLI = Self.isCLI(payload)
         case ("turn_context", _):
             cwd = payload["cwd"] as? String ?? cwd
             asksUser = payload["approval_policy"] as? String != "never" && payload["approvals_reviewer"] as? String ?? "user" == "user"
@@ -99,8 +104,12 @@ struct CodexLog {
 
     // Started in a terminal or in the desktop app. A helper's source is no text.
     static func isSession(_ meta: [String: Any]) -> Bool {
-        guard let source = meta["source"] as? String else { return false }
-        return source == "cli" || (meta["originator"] as? String)?.lowercased().contains("desktop") == true
+        guard meta["source"] is String else { return false }
+        return isCLI(meta) || (meta["originator"] as? String)?.lowercased().contains("desktop") == true
+    }
+    // The helper of newer versions names another source, also for a terminal.
+    private static func isCLI(_ meta: [String: Any]) -> Bool {
+        meta["source"] as? String == "cli" || meta["originator"] as? String == "codex-tui"
     }
 
     // Codex often calls its tools from a small script; the first name in it says enough.

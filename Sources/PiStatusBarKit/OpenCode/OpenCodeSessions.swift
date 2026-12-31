@@ -36,8 +36,9 @@ final class OpenCodeSessions {
             found = processes()
         }
         guard found.contains(where: { $0.kind != .server }) else {
+            let last = lookedAt
             forget()
-            lookedAt = now
+            lookedAt = last // not now: this is asked more often than every two seconds
             return []
         }
         isNew = readTabs() || isNew

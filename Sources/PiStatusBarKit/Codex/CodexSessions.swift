@@ -11,6 +11,7 @@ struct CodexProcess {
     let cwd: String
     let logs: [String]
     let isSession: Bool // also before its first prompt, when there is no log
+    var isHelper = false // keeps the sessions of every terminal, in newer versions
 }
 
 final class CodexSessions {
@@ -35,8 +36,9 @@ final class CodexSessions {
             logs = logs.filter { open.contains($0.key) }
         }
         readNames()
-        return found.flatMap { p -> [Session] in
-            let own = p.logs.map { read($0, p, now: now, withLimits: withLimits) }.filter(\.isSession)
+        var all = found.map { p in p.logs.map { read($0, p, now: now, withLimits: withLimits) }.filter(\.isSession) }
+        giveToTabs(&all)
+        return zip(found, all).flatMap { p, own -> [Session] in
             if p.hasTerminal {
                 // A CLI shows one session at a time: the last one used.
                 guard let log = own.max(by: { $0.usedAt < $1.usedAt }) else {
@@ -46,6 +48,28 @@ final class CodexSessions {
                 return [Session(codex: log, in: p, name: names[log.id] ?? "", now: now)]
             }
             return own.map { Session(codex: $0, in: p, name: names[$0.id] ?? "", now: now) }
+        }
+    }
+
+    // The helper's sessions, each to the tab it shows in. Codex does not say which that
+    // is: one in the same folder, best one that has none yet, and the last one opened
+    // before the session began. Those of a closed tab stay with the helper for a while,
+    // so what was not used since a tab opened is not its, and without a tab there is no row.
+    // shortcut: two tabs in one folder can be mixed up, read it when Codex says it.
+    private func giveToTabs(_ all: inout [[CodexLog]]) {
+        let tabs = found.indices.filter { found[$0].hasTerminal && found[$0].isSession && found[$0].logs.isEmpty }
+        for helper in found.indices where found[helper].isHelper {
+            let lent = all[helper].filter(\.isCLI)
+            all[helper].removeAll(where: \.isCLI)
+            // Older than every tab: opened again. Those take what is left.
+            let first = tabs.map { found[$0].start }.min() ?? 0
+            for log in lent.sorted(by: { ($0.madeAt < first ? 1 : 0, $0.madeAt) < ($1.madeAt < first ? 1 : 0, $1.madeAt) }) {
+                func fit(_ tab: Int) -> (Int, Int, Int, Double) {
+                    (found[tab].cwd == log.cwd ? 1 : 0, all[tab].isEmpty ? 1 : 0, found[tab].start <= log.madeAt ? 1 : 0, found[tab].start)
+                }
+                let could = tabs.filter { found[$0].start <= (found[$0].cwd == log.cwd ? max(log.madeAt, log.usedAt) : log.madeAt) }
+                if let tab = could.max(by: { fit($0) < fit($1) }) { all[tab].append(log) }
+            }
         }
     }
 
@@ -140,7 +164,8 @@ extension CodexProcess {
             let files = Processes.openFiles(pid)
             return CodexProcess(pid: pid, start: Processes.start(info), hasTerminal: Processes.hasTerminal(info), cwd: Processes.folder(pid),
                                 logs: Set(files.filter { $0.hasPrefix(root + "/sessions/") && $0.hasSuffix(".jsonl") }).sorted(), // it can hold one twice
-                                isSession: files.contains { $0.hasPrefix(root + "/thread-writer-locks/") })
+                                isSession: files.contains { $0.hasPrefix(root + "/thread-writer-locks/") || $0 == root + "/log/tui" },
+                                isHelper: files.contains { $0.hasPrefix(root + "/app-server-daemon/") })
         }
     }
 

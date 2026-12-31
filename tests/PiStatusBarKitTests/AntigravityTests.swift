@@ -110,6 +110,13 @@ final class AntigravityTests: XCTestCase {
         XCTAssertEqual(look(), "antigravity-\(a)|Antigravity CLI|idle|", "stopping it is not finishing")
     }
 
+    func testOneOpenedLaterIsFound() {
+        let s = antigravity([])
+        for tick in 0..<25 { XCTAssertEqual(s.sessions(now: now + Double(tick) * 0.4).count, 0) }
+        s.processes = { [now] _ in [AntigravityProcess(pid: 4242, start: now, isApp: false, cwd: "/w/shop", open: [])] }
+        XCTAssertEqual((25..<32).map { s.sessions(now: now + Double($0) * 0.4).count }.last, 1)
+    }
+
     func testAnAgentItStartedIsNoSessionButCanAsk() {
         session()
         steps([3, 3, 2])

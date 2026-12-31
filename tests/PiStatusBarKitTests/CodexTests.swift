@@ -167,6 +167,50 @@ final class CodexTests: XCTestCase {
         XCTAssertEqual(codex.sessions(now: now + 2).count, 0, "closed")
     }
 
+    // Since 0.180 one helper without a terminal keeps the sessions of every tab.
+    func testTheHelpersSessionsShowInTheirTabs() {
+        // Made at 1798589450, 1798589470 and, in another folder, 1798589480.
+        let a = "01a2c449-0710-7000-8000-000000000001", b = "01a2c449-5530-7000-8000-000000000002", c = "01a2c449-7c40-7000-8000-000000000003"
+        func tab(_ pid: Int32, _ start: Double, _ folder: String = "/w/shop") -> CodexProcess {
+            CodexProcess(pid: pid, start: start, hasTerminal: true, cwd: folder, logs: [], isSession: true)
+        }
+        func helper(_ ids: [String]) -> CodexProcess {
+            CodexProcess(pid: 9, start: 1_798_589_401, hasTerminal: false, cwd: "/", logs: ids.map { path($0) }, isSession: true, isHelper: true)
+        }
+        for (id, began) in [(a, 500.0), (b, 510), (c, 520)] {
+            write(meta("\"vscode\"", id: id).replacingOccurrences(of: "/w/shop", with: id == c ? "/w/site" : "/w/shop")
+                  + line("event_msg", #"{"type":"task_started","started_at":\#(Int(1_798_589_000 + began))}"#), id: id)
+        }
+        let codex = codex()
+        func shown(_ programs: [CodexProcess], at tick: Double) -> [String] {
+            codex.processes = { _ in programs }
+            return codex.sessions(now: now + tick).map { "\($0.pid) \($0.source) \($0.state) \($0.project) \(Int($0.startedAt) - 1_798_589_000)" }.sorted()
+        }
+        let one = tab(1, 1_798_589_440), two = tab(2, 1_798_589_465), three = tab(3, 1_798_589_430, "/w/site")
+        XCTAssertEqual(shown([helper([]), one, two, three], at: 0), ["1 codexCLI idle shop -1798589000", "2 codexCLI idle shop -1798589000", "3 codexCLI idle site -1798589000"],
+                       "open, and nothing asked yet")
+        for tick in [2.0, 4] {
+            XCTAssertEqual(shown([helper([a, b, c]), one, two, three], at: tick),
+                           ["1 codexCLI thinking shop 500", "2 codexCLI thinking shop 510", "3 codexCLI thinking site 520"])
+        }
+        XCTAssertEqual(shown([helper([a, b, c]), two, three], at: 6).count, 2, "a closed tab's session has no row")
+        for folder in ["/w/shop", "/w/site"] {
+            XCTAssertEqual(shown([helper([a]), tab(4, 1_798_589_590, folder)], at: folder == "/w/shop" ? 8 : 10).map { $0.suffix(11) }, ["-1798589000"], "a closed tab's is not the next one's")
+        }
+        XCTAssertEqual(shown([helper([a]), tab(4, 1_798_589_490)], at: 12), ["4 codexCLI thinking shop 500"], "an old session opened again and used")
+        // The app can hold one that began in a terminal. It stays the app's.
+        let app = CodexProcess(pid: 8, start: 1_798_589_401, hasTerminal: false, cwd: "/", logs: [path(a)], isSession: true)
+        XCTAssertEqual(shown([app, one], at: 14), ["1 codexCLI idle shop -1798589000", "8 codexApp thinking shop 500"])
+    }
+
+    func testOneOpenedLaterIsFound() {
+        let codex = codex(logs: []), open = codex.processes
+        codex.processes = { _ in [] }
+        for tick in 0..<25 { XCTAssertEqual(codex.sessions(now: now + Double(tick) * 0.4).count, 0) }
+        codex.processes = open
+        XCTAssertEqual((25..<32).map { codex.sessions(now: now + Double($0) * 0.4).count }.last, 1)
+    }
+
     func testThisProgramIsNotCodexAndHoldsWhatItOpens() throws {
         XCTAssertFalse(CodexProcess.running(root: root).contains { $0.pid == getpid() })
         let p = Process()

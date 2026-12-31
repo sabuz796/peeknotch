@@ -109,6 +109,22 @@ final class OpenCodeTests: XCTestCase {
         XCTAssertEqual(look(), "opencode-ses_a|OpenCode CLI|idle|", "stopping it is not finishing")
     }
 
+    // The app looks every 0.4 seconds, long before OpenCode is opened.
+    func testOneOpenedLaterIsFound() {
+        let o = openCode([])
+        var looks = 0, programs: [OpenCodeProcess] = []
+        o.processes = { looks += 1; return programs }
+        func shown(_ from: Double, _ to: Double) -> Int { stride(from: from, to: to, by: 0.4).map { o.sessions(now: now + $0).count }.last ?? -1 }
+        XCTAssertEqual(shown(0, 10), 0)
+        XCTAssertEqual(looks, 5, "every two seconds, not each time")
+        for _ in 1...2 { // and opened again
+            programs = [OpenCodeProcess(pid: 4242, start: now, kind: .cli, cwd: "/w/shop")]
+            XCTAssertEqual(shown(10, 13), 1)
+            programs = [OpenCodeProcess(pid: 4243, start: now, kind: .server)]
+            XCTAssertEqual(shown(13, 16), 0, "its server stays on")
+        }
+    }
+
     func testWhatNeedsAYesWaits() throws {
         try tabs(["ses_a"])
         session()
