@@ -187,7 +187,7 @@ PeekNotch first saw them are missing.
 
 ## 🌀 Thinking words
 
-While Pi thinks, the bot's label does not just say `Thinking…`. It shows one of **185 words**, the
+While Pi thinks, the bot's label does not just say `Thinking…`. It shows one of **187 words**, the
 spinner verbs from Claude Code, such as `Percolating…`, `Moonwalking…` or `Combobulating…`,
 next to the timer.
 

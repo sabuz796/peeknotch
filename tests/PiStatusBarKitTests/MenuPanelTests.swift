@@ -40,7 +40,7 @@ final class MenuPanelTests: XCTestCase {
         let first = StatusController.panelRows(sessions, now: now)
         XCTAssertEqual(first.map(\.id), ["gamma", "alpha", "beta"])
         XCTAssertEqual(first.map(\.bot), [.waiting, .working, .idle])
-        XCTAssertEqual(first.map(\.activity), ["Awaiting input", "Discombobulating…", "Idle · just now"])
+        XCTAssertEqual(first.map(\.activity), ["Awaiting input", "Misting…", "Idle · just now"])
         XCTAssertEqual(first.map(\.elapsed), ["", "10s", ""])
 
         // Second tick, same files: alpha's heartbeat is past the 3 minute cap,

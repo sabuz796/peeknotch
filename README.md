@@ -97,6 +97,8 @@ All of this sits in `~/.pi/statusbar`, a folder other users of your Mac cannot o
   agents it follows.
 - **Where did it go?** After 5 quiet minutes the bot hides. Rest the mouse at the top centre of the screen to
   see your sessions again.
+- **Thinking words:** while an agent thinks, you see a word such as *Percolating…* or *Moonwalking…*. PeekNotch has
+  the same 187 words as Claude Code 2.1.358, but picks its own, so Claude may show a different one.
 - **Updates:** when there is a new version, the notch tells you. One click installs it.
 - **Risky commands:** the question catches accidents. It does not lock your Mac, so still read what your agent
   wants to do.

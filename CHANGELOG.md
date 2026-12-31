@@ -42,6 +42,7 @@ Versions are tags on this repository. Only released versions are listed here, ne
 - **Hide When Idle** is now called **Hide After 5 Minutes**, under **Bot**. Turn it off to keep the bot there for as long as Pi is open. Your earlier choice is kept. In the notch bar the hidden bot is still there for the mouse: rest it at the top centre and your sessions open as before.
 - The Dashboard shows a logo next to each model, by the family in its name: Claude, DeepSeek, GLM, MiniMax, MiMo, Nemotron, Kimi, Gemini, Qwen, Mistral, Muse, Llama and GPT. Other models get a small chip.
 - The bot has five new moves. It thinks while Pi works, leans in for a closer look while Pi waits for you, sometimes does a spinning jump when a turn finishes, and stretches or dozes off when idle.
+- The thinking words are now the same 187 that Claude uses. Ten are new, such as **Kerfuffling** and **Flambéing**, and eight are gone.
 
 ## [0.1.1]
 
