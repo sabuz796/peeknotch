@@ -139,7 +139,7 @@ older one you see that the CLI is open, but not what it does.
 - Sessions from scripts (`opencode run`) are left out, unless its app is open: then they show as the app's.
 - The database is not a fixed interface of OpenCode, so an update can hide sessions until this app catches up.
 
-**Antigravity.** Sessions in the Antigravity CLI (`agy`) and in its app show up the same way, in green. Click one to bring its terminal
+**Antigravity.** Sessions in the Antigravity CLI (`agy`) and in its app show up the same way, in bright blue. Click one to bring its terminal
 or the app to the front. The app has no link to one session, so you pick it there yourself. The name is the one Antigravity gives the session.
 
 - It finds a running Antigravity by its program and sees which sessions that program holds open. What they do comes from the list of
@@ -178,7 +178,7 @@ tokens used, cost, sessions, active days, tokens per day (per hour for Today), a
 or tool. Subagent runs add their tokens and cost but do not count as sessions of their own. It reads
 the history in the background and caches the result, so opening it is fast.
 
-With more than one agent on, **All** adds them up: orange is Claude, blue is Pi, violet is Codex, light grey is OpenCode, green is Antigravity, and hovering a day or
+With more than one agent on, **All** adds them up: orange is Claude, soft blue is Pi, violet is Codex, light grey is OpenCode, bright blue is Antigravity, and hovering a day or
 a row gives each one's part. The other buttons show one alone; when their names do not fit, they show only the logos. Cost is Pi's and OpenCode's only, because the Claude, Codex and Antigravity plans
 have no price per token.
 **Languages** counts the lines an agent wrote with its tools for editing files. For Claude it also counts the lines its terminal

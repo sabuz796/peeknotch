@@ -122,8 +122,8 @@ extension NSColor {
     static let codex = NSColor(srgbRed: 0x87 / 255, green: 0x5A / 255, blue: 0xE2 / 255, alpha: 1)
     // The light grey of OpenCode's logo, a little darker: a whole bar of it glares.
     static let openCode = NSColor(srgbRed: 0xC4 / 255, green: 0xBF / 255, blue: 0xBF / 255, alpha: 1)
-    // The green in Antigravity's logo: its blue is too close to Pi's.
-    static let antigravity = NSColor(srgbRed: 0x34 / 255, green: 0xA8 / 255, blue: 0x53 / 255, alpha: 1)
+    // The blue of Antigravity's logo, brighter than Pi's.
+    static let antigravity = NSColor(srgbRed: 0x31 / 255, green: 0x86 / 255, blue: 0xFF / 255, alpha: 1)
 }
 
 // The limits of the plans, below the sessions in the notch bar and the Now view.

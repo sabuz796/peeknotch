@@ -27,6 +27,13 @@ final class LanguageMarksTests: XCTestCase {
         XCTAssertEqual(LanguageMarks.pi?.image.size, NSSize(width: 24, height: 24), "a smaller one is not enlarged in the row")
     }
 
+    // Pi's and OpenCode's bars are a little off their logos on purpose.
+    func testABarHasTheColourOfItsLogo() {
+        for agent in [Agent.claude, .codex, .antigravity] {
+            XCTAssertEqual(LanguageMarks.mark(of: agent)?.color, Palette.fill(agent), agent.label)
+        }
+    }
+
     func testAModelGetsTheMarkOfItsFamilyWhoeverServesIt() {
         let expected = [
             "claude-opus-5-5": "claude", "cline-free/mimo-v2.6-flash": "xiaomi", "deepseek-v4.1-flash-free": "deepseek",
