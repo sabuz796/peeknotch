@@ -41,3 +41,8 @@ Check what it reports.
 
 Use the skills exposed by the harness. If a named skill is missing, do the work
 by hand and say so.
+
+## Response style
+
+- Always include some emoji in responses.
+- Use plain, short words. Keep answers clear and easy to scan.
