@@ -9,6 +9,10 @@ PeekNotch tells you at a glance. A tiny bot sits at the top of your Mac's screen
 where a notch would be. It keeps busy while your agent works, hops when your agent needs you, and cheers when
 the job is done.
 
+![PeekNotch: the bot in the notch, the list of all agents, one click to the terminal, a question before a risky command, the card when a task is done, and the Dashboard](images/demo.gif)
+
+[Watch the 25-second video with sound](images/demo.mp4)
+
 ## What it does for you
 
 - **Shows all your sessions.** Rest the mouse on the notch and they are all there, working or not.
