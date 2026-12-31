@@ -174,7 +174,7 @@ struct DashboardCache: Codable {
     var range: StatsRange = .all
     var shown: Agent?
     var partial: Bool? // the first read was cut short
-    var terminalEdits: Bool? // counts what Claude changes with terminal commands
+    var terminalLines: Bool? // counts what Claude writes with terminal commands, not what it moves
     var savedAt: Date
     var cursors: [String: FileCursor]
     var contributions: [String: FileContribution]

@@ -175,6 +175,30 @@ final class DashboardAgentsTests: XCTestCase {
         XCTAssertEqual(s.lastPassSnapshot.tools.map(\.count), [1])
     }
 
+    // A moved file is gone in one place and new in another, with all its lines.
+    func testAMovedFileIsNotWrittenAgain() {
+        func edits(_ files: [(String, Int, Int)], made: [String], gone: [String]) -> String {
+            terminal(["changedFiles": files.map(\.0), "changedLines": files.map { ["added": $0.1, "removed": $0.2] },
+                      "createdFiles": made, "deletedFiles": gone, "files": []])
+        }
+        write(line("m1") + edits([("/w/a.swift", 0, 700), ("/w/App/a.swift", 700, 0), ("/w/b.swift", 4, 9)], made: ["/w/App/a.swift"], gone: ["/w/a.swift"]))
+        let s = store()
+        s.runPassNow()
+        XCTAssertEqual(lines(s), ["Swift 4"], "an edit beside it counts")
+        append(edits([("/w/old.md", 0, 146), ("/w/docs/new.md", 149, 0)], made: ["/w/docs/new.md"], gone: ["/w/old.md"]))
+        append(edits([("/w/run.sh", 0, 50), ("/w/run.rb", 7, 0)], made: ["/w/run.rb"], gone: ["/w/run.sh"]))
+        append(edits([("/w/x.go", 0, 10), ("/w/y.go", 8, 0), ("/w/z.go", 8, 0)], made: ["/w/y.go", "/w/z.go"], gone: ["/w/x.go"]))
+        for _ in 1...2 {
+            s.runPassNow()
+            XCTAssertEqual(lines(s), ["Ruby 7", "Go 6", "Swift 4", "Markdown 3"], "renamed with three more, another language, one split in two")
+        }
+        append(terminal(["changedFiles": ["/w/c.ts", "/w/d.ts"], "createdFiles": ["/w/d.ts"], "deletedFiles": ["/w/c.ts"],
+                         "files": [["filePath": "/w/c.ts", "hunks": [["lines": ["-one", "-two"]]]],
+                                   ["filePath": "/w/d.ts", "hunks": [["lines": ["+one", "+two", "+three"]]]]]]))
+        s.runPassNow()
+        XCTAssertEqual(lines(s), ["Ruby 7", "Go 6", "Swift 4", "Markdown 3", "TypeScript 1"], "the older kind of note")
+    }
+
     func testOnlyLanguagesAreListed() {
         func edits(_ names: [String]) -> String {
             terminal(["changedFiles": names.map { "/w/" + $0 }, "changedLines": names.map { _ in ["added": 2] }, "files": []])
@@ -199,7 +223,7 @@ final class DashboardAgentsTests: XCTestCase {
         try FileManager.default.removeItem(atPath: claude + "/shop/gone.jsonl")
         old.saveNow()
         var cache = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: base + "/cache.json"))) as? [String: Any])
-        XCTAssertEqual(cache.removeValue(forKey: "terminalEdits") as? Bool, true)
+        XCTAssertEqual(cache.removeValue(forKey: "terminalLines") as? Bool, true)
         let bare = String(data: try JSONSerialization.data(withJSONObject: cache), encoding: .utf8)!
             .replacingOccurrences(of: #""swift":20"#, with: "")
         try bare.write(toFile: base + "/cache.json", atomically: true, encoding: .utf8)

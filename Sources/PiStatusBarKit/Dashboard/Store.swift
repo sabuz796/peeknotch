@@ -81,9 +81,9 @@ final class DashboardStore {
             cursors[path] = nil
             partial = true // all of them in the first pass
         }
-        // Saved before terminal edits counted: Claude's files are read once more. The
-        // numbers stay until then, and for good where the file is gone.
-        if cache.terminalEdits == nil {
+        // Saved before these lines counted, or with moved files among them: Claude's files
+        // are read once more. The numbers stay until then, and for good where the file is gone.
+        if cache.terminalLines == nil {
             for path in cursors.keys where (contributions[path] ?? archive[path])?.agent == .claude {
                 cursors[path] = nil
                 partial = true
@@ -301,7 +301,7 @@ final class DashboardStore {
                                    range: range,
                                    shown: shown,
                                    partial: partial,
-                                   terminalEdits: true,
+                                   terminalLines: true,
                                    savedAt: Date(),
                                    cursors: cursors,
                                    contributions: contributions,

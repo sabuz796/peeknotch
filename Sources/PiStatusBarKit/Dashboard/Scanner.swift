@@ -227,14 +227,30 @@ class Scanner {
         // The result of a command that failed is only text, and the note is beside it.
         guard let edits = ((json["toolUseResult"] as? [String: Any])?["bashEditDiff"] ?? json["bashEditDiff"]) as? [String: Any],
               let paths = edits["changedFiles"] as? [String], paths.count <= 100 else { return }
-        var bucket = DayBucket()
+        var files: [(path: String, added: Int, removed: Int)] = []
         if let counts = edits["changedLines"] as? [Any], counts.count == paths.count {
-            for (path, count) in zip(paths, counts) { add(lines: number((count as? [String: Any])?["added"]), path: path, to: &bucket) }
-        } else {
-            for file in edits["files"] as? [[String: Any]] ?? [] {
-                let lines = (file["hunks"] as? [[String: Any]] ?? []).flatMap { $0["lines"] as? [String] ?? [] }
-                add(lines: lines.filter { $0.hasPrefix("+") }.count, path: file["filePath"] as? String ?? "", to: &bucket)
+            files = zip(paths, counts).map { path, count in
+                let count = count as? [String: Any]
+                return (path, number(count?["added"]), number(count?["removed"]))
             }
+        } else {
+            files = (edits["files"] as? [[String: Any]] ?? []).map { file in
+                let lines = (file["hunks"] as? [[String: Any]] ?? []).flatMap { $0["lines"] as? [String] ?? [] }
+                return (file["filePath"] as? String ?? "", lines.filter { $0.hasPrefix("+") }.count, lines.filter { $0.hasPrefix("-") }.count)
+            }
+        }
+        // A moved or renamed file is gone in one place and new in another, so a new file
+        // counts without the lines that went with files of its kind.
+        // shortcut: one deleted for good hides as many lines of a new one; compare the text if that shows.
+        func kind(_ path: String) -> String { (path as NSString).pathExtension.lowercased() }
+        let made = Set(edits["createdFiles"] as? [String] ?? []), deleted = Set(edits["deletedFiles"] as? [String] ?? [])
+        var gone: [String: Int] = [:]
+        for file in files where deleted.contains(file.path) { gone[kind(file.path), default: 0] += file.removed }
+        var bucket = DayBucket()
+        for file in files {
+            let moved = made.contains(file.path) ? min(file.added, gone[kind(file.path)] ?? 0) : 0
+            gone[kind(file.path), default: 0] -= moved
+            add(lines: file.added - moved, path: file.path, to: &bucket)
         }
         guard !bucket.linesByLanguage.isEmpty else { return }
         add(bucket, at: (json["timestamp"] as? String).flatMap(date(from:)), to: &contribution)
