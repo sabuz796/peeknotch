@@ -80,7 +80,7 @@ extension StatusController {
         case .antigravity: antigravityHasRun
         }
     }
-    private func readsLimits(of agent: Agent) -> Bool { chosenLimits[agent] != false && hasRun(agent) }
+    func readsLimits(of agent: Agent) -> Bool { chosenLimits[agent] != false && hasRun(agent) }
 
     private func forgetLimits() {
         if !readsLimits(of: .claude) { usage.forget() }

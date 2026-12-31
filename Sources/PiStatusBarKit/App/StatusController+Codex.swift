@@ -7,7 +7,7 @@ extension StatusController {
     var codexHasRun: Bool { followsCodex && FileManager.default.fileExists(atPath: codex.root + "/sessions") }
 
     func reloadCodex() {
-        guard FileManager.default.fileExists(atPath: codex.root + "/sessions") else { return }
-        replaceSessions(of: .codex, with: codex.sessions(now: Date().timeIntervalSince1970))
+        guard codexHasRun || sessions.values.contains(where: { $0.source.agent == .codex }) else { return }
+        replaceSessions(of: .codex, with: codex.sessions(now: Date().timeIntervalSince1970, withLimits: readsLimits(of: .codex)))
     }
 }

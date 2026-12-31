@@ -217,6 +217,23 @@ final class CodexTests: XCTestCase {
         XCTAssertEqual(late.limits.map(\.percent), [0])
     }
 
+    // The log of an open session holds the limits too.
+    func testLimitsThatAreTurnedOffStayAway() {
+        let codex = codex()
+        write(meta() + line("event_msg", start) + tokens(100, used: 90))
+        for second in [0.0, 1] {
+            XCTAssertEqual(codex.sessions(now: now + second, withLimits: false).count, 1, "its sessions still show")
+            XCTAssertEqual(codex.limits, [])
+        }
+        _ = codex.sessions(now: now + 2, withLimits: true)
+        XCTAssertEqual(codex.limits.map(\.percent), [90])
+        codex.forgetLimits() // turned off again
+        _ = codex.sessions(now: now + 3, withLimits: false)
+        XCTAssertEqual(codex.limits, [])
+        codex.tickLimits(now: now + 4) // and on
+        XCTAssertEqual(codex.limits.map(\.percent), [90])
+    }
+
     func testTheNewsNamesTheAgent() {
         XCTAssertEqual(PlanLimits.news([.session]).title, "Your 5-hour limit just reset")
         XCTAssertEqual(PlanLimits.news([.session, .weekly]).text, "You have the full 5-hour and weekly limits again.")

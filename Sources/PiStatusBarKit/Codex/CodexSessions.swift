@@ -26,8 +26,8 @@ final class CodexSessions {
     private var limitsAt = 0.0, soughtAt = 0.0
 
     // Every session that is open now. Which programs run is looked up every two
-    // seconds, their logs each time.
-    func sessions(now: Double) -> [Session] {
+    // seconds, their logs each time. Those hold the limits too, for when they show.
+    func sessions(now: Double, withLimits: Bool = true) -> [Session] {
         if now - lookedAt >= 2 || now < lookedAt {
             lookedAt = now
             found = processes(root)
@@ -36,7 +36,7 @@ final class CodexSessions {
         }
         readNames()
         return found.flatMap { p -> [Session] in
-            let own = p.logs.map { read($0, p, now: now) }.filter(\.isSession)
+            let own = p.logs.map { read($0, p, now: now, withLimits: withLimits) }.filter(\.isSession)
             if p.hasTerminal {
                 // A CLI shows one session at a time: the last one used.
                 guard let log = own.max(by: { $0.usedAt < $1.usedAt }) else {
@@ -51,12 +51,12 @@ final class CodexSessions {
 
     func forget() { (logs, found, lookedAt) = ([:], [], 0) }
 
-    private func read(_ path: String, _ p: CodexProcess, now: Double) -> CodexLog {
+    private func read(_ path: String, _ p: CodexProcess, now: Double, withLimits: Bool) -> CodexLog {
         var log = logs[path] ?? CodexLog(path: path)
         log.update()
         if let asked = log.asked, hasStarted(p.pid, asked) { log.wasAnswered() }
         logs[path] = log
-        note(log, now: now)
+        if withLimits { note(log, now: now) }
         return log
     }
 
