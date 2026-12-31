@@ -18,6 +18,7 @@ final class UpdateTests: XCTestCase {
         XCTAssertEqual(UpdateState.news(from: notes),
                        ["• Now called PeekNotch", "• Opens ~/.pi too", "• One long change that goes on for a while, longer…"])
         XCTAssertEqual(UpdateState.news(from: "- " + String(repeating: "a", count: 60)), ["• " + String(repeating: "a", count: 51) + "…"], "one long word")
+        XCTAssertEqual(UpdateState.news(from: "- e" + String(repeating: "\u{301}", count: 100_000))[0].unicodeScalars.count, 502, "one character, many marks")
         XCTAssertEqual(UpdateState.news(from: nil), [])
     }
 
@@ -41,6 +42,7 @@ final class UpdateTests: XCTestCase {
 
     @MainActor func testTheDownloadUpToTheInstall() {
         let updater = Updater()
+        updater.logPath = "/dev/null" // not the user's own log
         updater.showDownloadInitiated {}
         XCTAssertEqual(updater.state.stage, .loading(percent: 0))
         updater.showDownloadDidReceiveData(ofLength: 10)
@@ -68,6 +70,7 @@ final class UpdateTests: XCTestCase {
 
     @MainActor func testCancelKeepsTheArrow() {
         let updater = Updater()
+        updater.logPath = "/dev/null" // not the user's own log
         var cancelled = 0
         updater.showDownloadInitiated { cancelled += 1 }
         updater.click(.cancel)
@@ -113,6 +116,7 @@ final class UpdateTests: XCTestCase {
 
     @MainActor func testCheckForUpdatesAnswers() {
         let updater = Updater()
+        updater.logPath = "/dev/null" // not the user's own log
         updater.showUserInitiatedUpdateCheck {}
         XCTAssertEqual(updater.state.card?.title, "Checking for updates…")
         updater.showUpdaterError(URLError(.notConnectedToInternet)) {}

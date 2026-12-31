@@ -19,6 +19,9 @@ struct CodexLog {
 
     init(path: String) { self.path = path }
 
+    // When its last turn began, or when it ended, if the start is too far back to be read.
+    var usedAt: Double { startedAt > 0 ? startedAt : endedAt }
+
     // The label of the tool that runs, empty while it only thinks.
     var label: String { tools.last?.label ?? "" }
     // When a command that needs a yes was asked for. The log does not say whether
@@ -28,7 +31,7 @@ struct CodexLog {
 
     // Reads what is new, only when the file has grown.
     mutating func update() {
-        guard let now = (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? Int, now != size else { return }
+        guard let now = fileAttributes(path)?[.size] as? Int, now != size else { return }
         if now < size { self = CodexLog(path: path) }
         size = now
         if read > 0 { return take(ClaudeActivity.lines(of: path, from: read, whole: true)) }
@@ -38,7 +41,8 @@ struct CodexLog {
         var length = 256 * 1024
         while true {
             take(ClaudeActivity.lines(of: path, from: now - length))
-            if startedAt > 0 || endedAt > 0 || length >= now { return }
+            // shortcut: a turn that began further back than 64 MB shows as idle, read in parts when that happens.
+            if startedAt > 0 || endedAt > 0 || length >= min(now, 64 * 1024 * 1024) { return }
             length *= 16
         }
     }

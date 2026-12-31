@@ -100,7 +100,7 @@ extension StatusController {
 
     // A pane id is an exact target; without one the terminal app is raised.
     static func focusHint(_ s: Session) -> String {
-        if s.source.isApp { return "Open this session in " + s.source.agent.label }
+        if s.source.isApp { return (s.appLink == nil ? "Open " : "Open this session in ") + s.source.agent.label }
         if s.source != .pi { return "Bring its terminal to the front" }
         guard let name = terminalName(s) else { return "" }
         return name == s.terminalApp ? "Focus this session in \(name)" : "Bring \(name) to the front"
@@ -146,6 +146,9 @@ extension StatusController {
         case "doneSound":
             cues.doneEnabled.toggle()
             on = cues.doneEnabled
+        case "confettiSound":
+            cues.confettiEnabled.toggle()
+            on = cues.confettiEnabled
         case "touchBar":
             touchBar.setOn(!touchBar.isOn)
             on = touchBar.isOn
@@ -166,7 +169,8 @@ extension StatusController {
         switch key {
         case "permissionSound": if on { cues.play(.permission) }
         case "doneSound": if on { cues.play(.done) }
-        case "confetti": if on { Confetti.fall() }
+        case "confettiSound": if on { cues.play(.confetti) }
+        case "confetti": if on { Confetti.fall(); cues.play(.confetti) }
         default: break
         }
         evaluate()
@@ -306,12 +310,19 @@ extension StatusController {
             .first { $0.activationPolicy == .regular }?.bundleURL
     }
 
-    // tmux runs its panes itself, so a process in one has no app above it. The
-    // pane is the way there.
-    func focusTmuxPane(id: String, pid: Int32) {
+    // Rex and tmux run their panes themselves, so a process in one has no app above
+    // it. The pane is the way there.
+    func focusPane(id: String, pid: Int32) {
         focusQueue.async { [weak self] in
+            let above = SessionRules.ancestors(pid)
+            if let inside = insideRex(above) {
+                let pane = rexPane(holding: inside) { Self.runCLI($0).out }
+                // Without its pane, at least Rex comes to the front.
+                self?.focusSession(id: id, app: "Rex", pane: pane ?? "", workspace: "", termProgram: "rex")
+                return
+            }
             let panes = Self.runCLI(["tmux", "list-panes", "-a", "-F", "#{pane_id} #{pane_pid}"]).out
-            guard let pane = tmuxPane(panes, holding: SessionRules.ancestors(pid)) else { return }
+            guard let pane = tmuxPane(panes, holding: above) else { return }
             self?.focusSession(id: id, app: "tmux", pane: pane, workspace: "", termProgram: "")
         }
     }

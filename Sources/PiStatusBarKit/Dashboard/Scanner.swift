@@ -21,8 +21,10 @@ struct LineSplitter {
         let bytes = data.count
         var start = 0
         while start < bytes {
-            var end = start
-            while end < bytes && data[end] != 10 { end += 1 }
+            // memchr is a hundred times as fast as a loop over the bytes.
+            let end = data.withUnsafeBytes { all in
+                memchr(all.baseAddress! + start, 10, bytes - start).map { UnsafeRawPointer($0) - all.baseAddress! }
+            } ?? bytes
             if end < bytes {
                 var line = carry
                 line.append(data[start..<end])
@@ -31,6 +33,8 @@ struct LineSplitter {
                 start = end + 1
             } else {
                 carry.append(data[start..<bytes])
+                // No real line is this long, and one without an end would fill the memory.
+                if carry.count > 64 * 1024 * 1024 { carry.removeAll() }
                 break
             }
         }
@@ -71,8 +75,15 @@ class Scanner {
         return paths.sorted()
     }
 
+    // What a transcript keeps when it is moved to another folder.
+    func name(of path: String) -> String { (path as NSString).lastPathComponent }
+
+    // The folder it worked in and whether another session started it, when that is not
+    // in the transcript: it can become known, or change, without a change there.
+    func place(of path: String) -> (cwd: String, child: Bool)? { nil }
+
     func stat(at path: String) -> (inode: UInt64, size: Int64, mtime: Date)? {
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: path) else { return nil }
+        guard let attrs = fileAttributes(path) else { return nil }
         let inode = (attrs[.systemFileNumber] as? NSNumber)?.uint64Value ?? 0
         let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
         let mtime = (attrs[.modificationDate] as? Date) ?? .distantPast
@@ -128,6 +139,7 @@ class Scanner {
                 case .claude: consumeClaude(line, into: &contribution)
                 case .codex: consumeCodex(line, into: &contribution)
                 case .openCode: break // a database, not lines: OpenCodeScanner
+                case .antigravity: consumeAntigravity(line, into: &contribution)
                 }
             }
             return true
@@ -264,11 +276,27 @@ class Scanner {
         }
     }
 
+    // The same numbers from an Antigravity log; the folder comes from AntigravityScanner.
+    private func consumeAntigravity(_ raw: Data, into contribution: inout FileContribution) {
+        guard raw.range(of: Data("\"PLANNER_RESPONSE\"".utf8)) != nil,
+              let reply = try? JSONSerialization.jsonObject(with: raw) as? [String: Any], reply["type"] as? String == "PLANNER_RESPONSE" else { return }
+        var bucket = DayBucket()
+        let tokens = ["input_tokens", "cache_read_tokens", "output_tokens"].reduce(0) { $0 + number(reply[$1]) }
+        if tokens > 0 { fold(tokens: tokens, cost: 0, model: reply["model"], into: &bucket) }
+        for call in reply["tool_calls"] as? [[String: Any]] ?? [] {
+            guard let name = call["name"] as? String, !name.isEmpty else { continue }
+            bucket.toolCalls[(AntigravityTurn.names[name] ?? name).components(separatedBy: "__").last { !$0.isEmpty } ?? name, default: 0] += 1
+            let args = call["args"] as? [String: Any]
+            addLines((args?["Content"] ?? args?["Replacement"]) as? String, path: args?["Path"] as? String ?? "", into: &bucket)
+        }
+        add(bucket, at: (reply["created_at"] as? String).flatMap(date(from:)), to: &contribution)
+    }
+
     func add(_ bucket: DayBucket, at date: Date?, to contribution: inout FileContribution) {
         var bucket = bucket
         if let date, bucket.tokens.total > 0 { bucket.byHour = [DayKey.hour(date): bucket.tokens.total] }
         let day = date.map(DayKey.key) ?? ""
-        contribution.byDay[day] = (contribution.byDay[day] ?? DayBucket()) + bucket
+        contribution.byDay[day, default: DayBucket()] += bucket
     }
 
     // The time a line belongs to, read without parsing the whole object. A tool
@@ -322,8 +350,10 @@ class Scanner {
         min(max((value as? NSNumber)?.intValue ?? 0, 0), 1_000_000_000_000)
     }
 
-    private func decimal(_ value: Any?) -> Double {
-        (value as? NSNumber)?.doubleValue ?? 0
+    func decimal(_ value: Any?) -> Double {
+        // Nor does one cost a million dollars; a sum that is no number could not be saved.
+        let cost = (value as? NSNumber)?.doubleValue ?? 0
+        return cost > 0 ? min(cost, 1_000_000) : 0
     }
 
     private func date(from timestamp: String) -> Date? {

@@ -16,9 +16,17 @@ cask "peeknotch" do
 
   app "PeekNotch.app"
 
+  # A running app would make its folder again.
+  uninstall quit: "io.github.sabuz796.pistatusbar"
+
   zap trash: [
-    "~/.pi/statusbar",
     "~/.pi/agent/extensions/pi-statusbar.ts",
+    "~/.pi/agent/extensions/pi-statusbar.ts.bak",
+    "~/.pi/statusbar",
+    "~/Library/Caches/io.github.sabuz796.pistatusbar",
+    "~/Library/HTTPStorages/io.github.sabuz796.pistatusbar",
+    "~/Library/HTTPStorages/io.github.sabuz796.pistatusbar.binarycookies",
+    "~/Library/Preferences/io.github.sabuz796.pistatusbar.plist",
   ]
 
   caveats <<~EOS

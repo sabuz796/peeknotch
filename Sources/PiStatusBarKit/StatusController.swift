@@ -1,4 +1,5 @@
 import Cocoa
+import CryptoKit
 
 final class StatusController: NSObject {
     let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -55,6 +56,7 @@ final class StatusController: NSObject {
     let usage = ClaudeUsage()
     let codex = CodexSessions()
     let openCode = OpenCodeSessions(), openCodeUsage = ClaudeUsage()
+    let antigravity = AntigravitySessions(), antigravityUsage = ClaudeUsage()
     var resets: [PlanLimit.Kind] = [] // not yet told
     var userIsHere: () -> Bool = StatusController.isUserHere
     var installed = StatusController.findInstalled(), installedAt = Date()
@@ -78,7 +80,7 @@ final class StatusController: NSObject {
             return .init(openAtLogin: self.opensAtLogin, showTimer: self.showTimer, showText: self.showLabel, hideWhenIdle: self.hideWhenIdle,
                          notch: self.notch.isOn,
                          permission: self.cues.permissionEnabled, finish: self.cues.doneEnabled,
-                         installed: self.installed, followed: self.followed, limits: PlanLimits.shown(chosen: self.chosenLimits, limits: self.limits), confetti: self.showConfetti,
+                         installed: self.installed, followed: self.followed, limits: PlanLimits.shown(chosen: self.chosenLimits, limits: self.limits), confetti: self.showConfetti, confettiSound: self.cues.confettiEnabled,
                          canUpdate: self.updates.canCheck, checksDaily: self.updates.checksDaily,
                          touchBar: TouchBarHardware.present
                              ? .init(on: self.touchBar.isOn, showText: self.touchBarShowText,
@@ -141,8 +143,11 @@ final class StatusController: NSObject {
     var finishedAt: [String: Double] = [:]
 
     override init() {
+        // Copies nothing once there is a new one.
+        try? FileManager.default.copyItem(atPath: oldDashboardCachePath, toPath: dashboardCachePath)
         dashboard = DashboardStore(cachePath: dashboardCachePath, sessionRoot: sessionRootDir, claudeRoot: claudeProjectDir,
-                                   codexRoot: codexDir + "/sessions", openCodePath: openCodeDir + "/opencode.db")
+                                   codexRoot: codexDir + "/sessions", openCodePath: openCodeDir + "/opencode.db",
+                                   antigravityRoot: antigravityDir)
         super.init()
         let d = UserDefaults.standard
         if d.object(forKey: "showTimer") != nil { showTimer = d.bool(forKey: "showTimer") }
@@ -150,6 +155,7 @@ final class StatusController: NSObject {
         if d.object(forKey: "hideWhenIdle") != nil { hideWhenIdle = d.bool(forKey: "hideWhenIdle") }
         if d.object(forKey: "permissionSound") != nil { cues.permissionEnabled = d.bool(forKey: "permissionSound") }
         if d.object(forKey: "doneSound") != nil { cues.doneEnabled = d.bool(forKey: "doneSound") }
+        if d.object(forKey: "confettiSound") != nil { cues.confettiEnabled = d.bool(forKey: "confettiSound") }
         hidden = Set(SessionSource.allCases.filter { d.object(forKey: $0.rawValue) != nil && !d.bool(forKey: $0.rawValue) })
         for agent in Agent.allCases where d.object(forKey: agent.rawValue + "Limits") != nil {
             chosenLimits[agent] = d.bool(forKey: agent.rawValue + "Limits")
@@ -193,6 +199,8 @@ final class StatusController: NSObject {
         codex.wasReset = wasReset
         openCodeUsage.wasReset = wasReset
         setUpOpenCodeLimits()
+        antigravityUsage.wasReset = wasReset
+        setUpAntigravityLimits()
         notch.guideEnded = { [weak self] in self?.updates.closeCard() }
         notch.guideClicked = { [weak self] in self?.act(on: $0) }
         notch.agentRequested = { [weak self] agent in self?.open(agent) }
@@ -242,33 +250,33 @@ final class StatusController: NSObject {
     func ensureExtensionInstalled() {
         guard let src = Bundle.main.path(forResource: "pi-statusbar", ofType: "ts") else { return }
         let dest = (NSHomeDirectory() as NSString).appendingPathComponent(".pi/agent/extensions/pi-statusbar.ts")
-        Self.installExtension(src: src, dest: dest)
+        var last = UserDefaults.standard.string(forKey: "installedExtension")
+        Self.installExtension(src: src, dest: dest, last: &last)
+        UserDefaults.standard.set(last, forKey: "installedExtension")
     }
 
-    static func installExtension(src: String, dest: String, logPath: String = logFilePath) {
-        let destDir = (dest as NSString).deletingLastPathComponent
+    // `last` is the fingerprint of the copy the app put there itself.
+    static func installExtension(src: String, dest: String, last: inout String?, logPath: String = logFilePath) {
         do {
-            try FileManager.default.createDirectory(atPath: destDir, withIntermediateDirectories: true)
-            let srcData = try Data(contentsOf: URL(fileURLWithPath: src))
-            if FileManager.default.fileExists(atPath: dest),
-               let destData = try? Data(contentsOf: URL(fileURLWithPath: dest)),
-               destData == srcData {
-                return
-            }
-            if FileManager.default.fileExists(atPath: dest) {
-                let backup = dest + ".bak"
-                try? FileManager.default.removeItem(atPath: backup)
+            try FileManager.default.createDirectory(atPath: (dest as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+            let new = try Data(contentsOf: URL(fileURLWithPath: src))
+            let old = try FileManager.default.fileExists(atPath: dest) ? Data(contentsOf: URL(fileURLWithPath: dest)) : nil
+            if old != new {
+                // Not the app's own last copy: that is no edit, and would take the place of one.
                 // Throwing here keeps the edited file rather than replacing it
                 // without a copy (the catch logs extension-install-failed).
-                try FileManager.default.copyItem(atPath: dest, toPath: backup)
+                if let old, fingerprint(old) != last {
+                    try old.write(to: URL(fileURLWithPath: dest + ".bak"), options: .atomic)
+                }
+                try new.write(to: URL(fileURLWithPath: dest), options: .atomic) // in one step: Pi may start right now
             }
-            try? FileManager.default.removeItem(atPath: dest)
-            try FileManager.default.copyItem(atPath: src, toPath: dest)
+            last = fingerprint(new)
         } catch {
             logEvent(level: "error", source: "app", event: "extension-install-failed",
                      ["detail": String(describing: error)], to: logPath)
         }
     }
+    private static func fingerprint(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
 
     // MARK: polling
 
@@ -292,6 +300,7 @@ final class StatusController: NSObject {
         reloadClaude()
         reloadCodex()
         reloadOpenCode()
+        reloadAntigravity()
     }
 
     func forget(_ id: String) {
@@ -299,6 +308,13 @@ final class StatusController: NSObject {
         sessions[id] = nil
         lastReported[id] = nil
         finishedAt[id] = nil
+    }
+
+    // All that an agent has open now, in place of what it had.
+    func replaceSessions(of agent: Agent, with open: [Session]) {
+        let open = open.filter { !unfollowed.contains($0.source) }, ids = Set(open.map(\.id))
+        for s in Array(sessions.values) where s.source.agent == agent && !ids.contains(s.id) { forget(s.id) }
+        for s in open { sessions[s.id] = s }
     }
 
     func evaluate() {

@@ -4,6 +4,7 @@ import Cocoa
 // columns, then one ranked list chosen by a segmented control. It draws a
 // snapshot and owns nothing derived: every apply rebuilds from the snapshot.
 final class StatsView: NSView {
+    static let inner: CGFloat = 340 - 28 // the panel without its margins
     private let store: DashboardStore
     private let hero = NSTextField(labelWithString: "")
     private let unit = NSTextField(labelWithString: "tokens")
@@ -17,7 +18,7 @@ final class StatsView: NSView {
     private let axisEnd = panelLabel("", font: Format.caption, color: .tertiaryLabelColor)
     let listControl = PanelSegments(labels: ["Models", "Projects", "Languages", "Tools"], small: true)
     private let listDocument = FlippedView()
-    private var snapshot = DashboardSnapshot()
+    private var snapshot: DashboardSnapshot?
     private lazy var chartHeight = chartHolder.heightAnchor.constraint(equalToConstant: 64)
     private lazy var heroTop = hero.topAnchor.constraint(equalTo: topAnchor, constant: 2)
     private lazy var splitHeight = split.heightAnchor.constraint(equalToConstant: 0)
@@ -42,6 +43,8 @@ final class StatsView: NSView {
         agentControl.fill = NSColor(white: 0.45, alpha: 1)
         for (i, mark) in Agent.allCases.map(LanguageMarks.mark(of:)).enumerated() {
             if let image = mark?.sized(12) { agentControl.buttons[i + 1].image = image }
+            agentControl.buttons[i + 1].toolTip = "Show only " + Agent.allCases[i].label
+            agentControl.buttons[i + 1].setAccessibilityLabel(Agent.allCases[i].label)
         }
         split.picked = { [weak self] agent in self?.pick(agent) }
 
@@ -114,8 +117,11 @@ final class StatsView: NSView {
     required init?(coder: NSCoder) { fatalError("not supported") }
 
     func apply(_ snapshot: DashboardSnapshot) {
+        // Asked every five seconds: new views would close a tooltip and lose VoiceOver's place.
+        guard snapshot != self.snapshot else { return }
         self.snapshot = snapshot
-        hero.attributedStringValue = Format.hero(Format.tokens(snapshot.tokens.total))
+        hero.attributedStringValue = Format.hero(snapshot.isCounting ? "…" : Format.tokens(snapshot.tokens.total))
+        unit.isHidden = snapshot.isCounting
         facts.attributedStringValue = factsLine(snapshot)
         if let index = StatsRange.allCases.firstIndex(of: snapshot.range) {
             rangeControl.selectedSegment = index
@@ -123,8 +129,15 @@ final class StatsView: NSView {
 
         let canPick = snapshot.agents.count > 1
         agentControl.isHidden = !canPick
-        for (i, agent) in Agent.allCases.enumerated() { agentControl.buttons[i + 1].isHidden = !snapshot.agents.contains(agent) }
-        agentControl.selectedSegment = snapshot.shown.flatMap(Agent.allCases.firstIndex).map { $0 + 1 } ?? 0
+        for named in [true, false] { // no room for the names: then only their logos
+            for (i, agent) in Agent.allCases.enumerated() {
+                agentControl.buttons[i + 1].isHidden = !snapshot.agents.contains(agent)
+                agentControl.buttons[i + 1].title = named ? " " + agent.label : ""
+                agentControl.buttons[i + 1].imagePosition = named ? .imageLeading : .imageOnly // in the middle
+            }
+            agentControl.selectedSegment = snapshot.shown.flatMap(Agent.allCases.firstIndex).map { $0 + 1 } ?? 0 // draws the titles
+            if agentControl.fittingSize.width <= Self.inner { break }
+        }
         heroTop.constant = canPick ? 30 : 2
         split.isHidden = !snapshot.showsAll || snapshot.tokens.total == 0
         splitHeight.constant = split.isHidden ? 0 : 34
@@ -150,6 +163,9 @@ final class StatsView: NSView {
 
     // Values in the label colour, words in secondary, so the numbers lead.
     private func factsLine(_ s: DashboardSnapshot) -> NSAttributedString {
+        if s.isCounting {
+            return NSAttributedString(string: "Reading your history", attributes: [.font: Format.text(.callout), .foregroundColor: NSColor.secondaryLabelColor])
+        }
         var parts: [(String, String)] = []
         if s.cost.total > 0 { parts.append((Format.cost(s.cost.total), s.showsAll ? s.costOwner + " cost" : "cost")) }
         parts.append((Format.count(s.sessions), s.sessions == 1 ? "session" : "sessions"))
@@ -168,7 +184,7 @@ final class StatsView: NSView {
     }
 
     private func applyList() {
-        let s = snapshot
+        guard let s = snapshot else { return }
         let rows: [RankedRow]
         func split(_ parts: [Agent: Int], _ words: (Int) -> String) -> String {
             s.showsAll ? Format.split(parts, words) : ""
@@ -200,7 +216,7 @@ final class StatsView: NSView {
         listDocument.subviews.forEach { $0.removeFromSuperview() }
         // Only edits made with a tool say which file and how many lines.
         let unseen = listControl.selectedSegment == 2 && s.tokens.total > 0
-        let list = RankedListView(rows: rows, empty: unseen
+        let list = RankedListView(rows: rows, empty: s.isCounting ? "This takes a moment the first time." : unseen
             ? "No lines counted. Only the tools for editing files count here, not files changed with terminal commands."
             : "Nothing in this range yet")
         list.translatesAutoresizingMaskIntoConstraints = false

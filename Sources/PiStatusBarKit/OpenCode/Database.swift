@@ -1,14 +1,21 @@
 import Foundation
 import SQLite3
 
-// OpenCode keeps everything in one SQLite file. Opened to read only, so nothing
-// here can change it.
+// OpenCode and Antigravity keep their sessions in SQLite files. Opened to read only,
+// so nothing here can change them.
 final class Database {
     private var db: OpaquePointer?
 
-    init?(path: String) {
-        guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { return nil }
+    init?(path: String, as name: String? = nil) {
+        guard fileAttributes(path) != nil, sqlite3_open_v2(name ?? path, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil) == SQLITE_OK else { return nil }
         sqlite3_busy_timeout(db, 50)
+    }
+    // Antigravity closes its files between two writes. SQLite cannot open one at rest
+    // to read only, unless it is told that nobody writes: then the file alone is whole.
+    // So this is for one look, not to keep.
+    convenience init?(settled path: String) {
+        guard let name = path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else { return nil }
+        self.init(path: path, as: FileManager.default.fileExists(atPath: path + "-wal") ? nil : "file:\(name)?immutable=1")
     }
     deinit { sqlite3_close(db) }
 
@@ -17,6 +24,7 @@ final class Database {
         fileprivate let statement: OpaquePointer?
         func text(_ i: Int32) -> String { sqlite3_column_text(statement, i).map { String(cString: $0) } ?? "" }
         func number(_ i: Int32) -> Double { sqlite3_column_double(statement, i) }
+        func int(_ i: Int32) -> Int { Int(sqlite3_column_int64(statement, i)) } // of anything, where Int(number) can crash
         func has(_ i: Int32) -> Bool { sqlite3_column_type(statement, i) != SQLITE_NULL }
         func seconds(_ i: Int32) -> Double { saneSeconds(number(i) / 1000) } // they are kept in ms
     }
@@ -48,6 +56,10 @@ final class Database {
             }
         }
     }
+
+    // A column to take JSON from. SQLite ends the whole answer at a value that is
+    // none, so without this one bad row would hide every other.
+    static func json(_ column: String) -> String { "CASE WHEN json_valid(\(column)) THEN \(column) END" }
 
     // Goes up when another program has written.
     var version: Double? { rows("PRAGMA data_version") { $0.number(0) }?.first }

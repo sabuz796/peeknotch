@@ -8,7 +8,7 @@ final class DashboardStore {
     var saveInterval: TimeInterval = 5
 
     private let scanners: [Scanner]
-    private let cachePath: String
+    private let cachePath: String, logPath: String
     private let queue = DispatchQueue(label: "io.github.sabuz796.pistatusbar.dashboard", qos: .utility)
     private var cursors: [String: FileCursor] = [:]
     private var contributions: [String: FileContribution] = [:]
@@ -31,21 +31,25 @@ final class DashboardStore {
     // one entry per transcript, so rewriting it on every idle pass costs disk
     // time that grows with history and buys nothing.
     private var dirty = false
+    private var saveFailed = false // said once, until it works again
+    private var hasRead = false // one whole pass
     // Warning fires once, not on every save past the limit.
     private var warnedAboutCacheSize = false
 
     // Readable from the main thread without a lock: a value type replaced
     // wholesale on publication.
-    private(set) var snapshot = DashboardSnapshot()
+    private(set) var snapshot = DashboardSnapshot(isCounting: true)
     // Queue-confined result of the last pass, used for publication and checks.
     private(set) var lastPassSnapshot = DashboardSnapshot()
 
     init(cachePath: String, sessionRoot: String, claudeRoot: String? = nil, codexRoot: String? = nil,
-         openCodePath: String? = nil) {
+         openCodePath: String? = nil, antigravityRoot: String? = nil, logPath: String = logFilePath) {
         self.cachePath = cachePath
+        self.logPath = logPath
         self.scanners = [Scanner(rootDir: sessionRoot)] + (claudeRoot.map { [Scanner(rootDir: $0, agent: .claude)] } ?? [])
             + (codexRoot.map { [Scanner(rootDir: $0, agent: .codex)] } ?? [])
             + (openCodePath.map { [OpenCodeScanner(path: $0)] } ?? [])
+            + (antigravityRoot.map { [AntigravityScanner(rootDir: $0)] } ?? [])
         // Queue-confined load, enqueued before any refresh so the first pass
         // still starts from the saved cursors instead of a cold rescan. The
         // file grows with history, so it is never decoded on the main thread.
@@ -54,7 +58,7 @@ final class DashboardStore {
 
     private func loadCacheFromDisk() {
         guard let cache = DashboardStore.loadCache(at: cachePath),
-              cache.version == 4 else { return }
+              cache.version == DashboardCache.format else { return setCacheAside() }
         range = cache.range
         shown = cache.shown
         guard cache.timeZoneIdentifier == DayKey.formatter.timeZone.identifier else {
@@ -64,8 +68,8 @@ final class DashboardStore {
             return
         }
         cursors = cache.cursors
-        contributions = cache.contributions
-        archive = cache.archive
+        contributions = cache.contributions.mapValues(\.withShortNames)
+        archive = cache.archive.mapValues(\.withShortNames)
         partial = cache.partial ?? false
         // Saved before there were hours: today's files are read once more.
         let today = DayKey.key(Date())
@@ -80,6 +84,14 @@ final class DashboardStore {
         rebuild()
         let loaded = lastPassSnapshot
         DispatchQueue.main.async { [weak self] in self?.snapshot = loaded }
+    }
+
+    // It holds the only numbers of transcripts that are gone, so what cannot be read
+    // is kept, not written over.
+    private func setCacheAside() {
+        let aside = cachePath + ".unreadable-\(Int(Date().timeIntervalSince1970))"
+        guard rename(cachePath, aside) == 0 else { return } // there is none
+        logEvent(level: "warn", source: "app", event: "dashboard-cache-unreadable", ["keptAs": (aside as NSString).lastPathComponent], to: logPath)
     }
 
     func refresh(completion: ((DashboardSnapshot) -> Void)? = nil) {
@@ -132,6 +144,7 @@ final class DashboardStore {
 
     private func rebuild() {
         lastPassSnapshot = buildSnapshot(allContributions, range: range, agents: agents, shown: shown)
+        lastPassSnapshot.isCounting = !hasRead && lastPassSnapshot.tokens.total == 0
     }
 
     // The app is quitting: a pass under way ends at its next file, and what it
@@ -157,6 +170,7 @@ final class DashboardStore {
             scanner.resetByteCounter()
             if agents.contains(scanner.agent) { read(scanner, catchUp: catchUp) }
         }
+        hasRead = hasRead || !partial
         pruneIfNeeded()
         rebuild()
         save(force: false)
@@ -179,9 +193,9 @@ final class DashboardStore {
         // Moved, not cleared away: a transcript's name is its own, so one that is
         // here under another folder is counted there.
         if scanner.agent != .pi {
-            let names = Set(files.map { ($0 as NSString).lastPathComponent })
+            let names = Set(files.map(scanner.name))
             for path in archive.keys where path.hasPrefix(scanner.rootDir + "/") && !present.contains(path)
-                && names.contains((path as NSString).lastPathComponent) {
+                && names.contains(scanner.name(of: path)) {
                 archive[path] = nil
                 dirty = true
             }
@@ -203,17 +217,23 @@ final class DashboardStore {
             guard let stat = scanner.stat(at: path) else { continue }
             let decision = scanner.decide(cursor: cursors[path], inode: stat.inode, size: stat.size,
                                           mtime: stat.mtime)
-            if decision == .skipUnchanged { continue }
-            if decision == .rescan {
-                guard rescans < cap else { continue }
-                rescans += 1
+            if decision == .skipUnchanged {
+                if let place = scanner.place(of: path), var known = contributions[path], (known.cwd, known.child) != place {
+                    (known.cwd, known.child) = place
+                    contributions[path] = known
+                    dirty = true
+                }
+                continue
             }
+            if decision == .rescan, rescans >= cap { continue }
             guard let result = scanner.scan(path: path, decision: decision,
                                             base: contributions[path] ?? archive[path] ?? FileContribution(),
                                             inode: stat.inode, size: stat.size, mtime: stat.mtime,
                                             lastChanged: cursors[path]?.lastChanged) else { continue }
+            // One that cannot be read uses up no turn, or a few would for ever.
+            if decision == .rescan { rescans += 1 }
             cursors[path] = result.cursor
-            contributions[path] = result.contribution
+            contributions[path] = result.contribution.withShortNames
             // A fresh scan covers the whole file, so an archived copy of the
             // same transcript is subsumed from now on.
             archive[path] = nil
@@ -269,8 +289,7 @@ final class DashboardStore {
     func saveNow() { queue.sync { write() } }
 
     private func write() {
-        let cache = DashboardCache(version: 4,
-                                   timeZoneIdentifier: DayKey.formatter.timeZone.identifier,
+        let cache = DashboardCache(timeZoneIdentifier: DayKey.formatter.timeZone.identifier,
                                    range: range,
                                    shown: shown,
                                    partial: partial,
@@ -278,26 +297,29 @@ final class DashboardStore {
                                    cursors: cursors,
                                    contributions: contributions,
                                    archive: archive)
-        guard let data = try? JSONEncoder().encode(cache) else { return }
-        if data.count > 20 * 1024 * 1024 && !warnedAboutCacheSize {
-            warnedAboutCacheSize = true
-            logEvent(level: "warn", source: "app", event: "dashboard-cache-huge",
-                     ["bytes": String(data.count)])
-        }
         let dir = (cachePath as NSString).deletingLastPathComponent
         // The state root holds private session data, so a runtime recreation
         // (it was deleted while the app runs) must not fall back to the umask
         // default; makePrivateDirectory also re-asserts an existing mode.
         makePrivateDirectory(dir)
         do {
+            let data = try JSONEncoder().encode(cache)
+            if data.count > 20 * 1024 * 1024 && !warnedAboutCacheSize {
+                warnedAboutCacheSize = true
+                logEvent(level: "warn", source: "app", event: "dashboard-cache-huge",
+                         ["bytes": String(data.count)], to: logPath)
+            }
             try data.write(to: URL(fileURLWithPath: cachePath), options: .atomic)
-            dirty = false
-        } catch {}
+            (dirty, saveFailed) = (false, false)
+        } catch {
+            if !saveFailed { logEvent(level: "error", source: "app", event: "dashboard-cache-not-saved", ["detail": String(describing: error)], to: logPath) }
+            saveFailed = true
+        }
     }
 
     static func loadCache(at path: String) -> DashboardCache? {
         guard let data = FileManager.default.contents(atPath: path) else { return nil }
-        return try? JSONDecoder().decode(DashboardCache.self, from: data)
+        return (try? JSONDecoder().decode(DashboardCache.self, from: data)).flatMap { $0.canBeSummed ? $0 : nil }
     }
 
     var allContributions: [FileContribution] {

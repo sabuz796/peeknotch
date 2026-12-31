@@ -53,11 +53,11 @@ The panel view of the live sessions, one row each, waiting first, then working, 
 _Avoid_: session list, home
 
 **Agent**:
-Who did the work a number stands for: Pi, Claude Code, Codex or OpenCode (each CLI and app together). Each has one colour wherever it is counted.
+Who did the work a number stands for: Pi, Claude Code, Codex, OpenCode or Antigravity (each CLI and app together). Each has one colour wherever it is counted.
 _Avoid_: source, provider
 
 **Dashboard**:
-The panel view of usage over a chosen range: tokens, days, and the ranked models, projects, languages and tools. For one **agent** or all together. Built from the session transcripts of Pi, Claude Code and Codex and the database of OpenCode, and kept in the dashboard cache, never from state files.
+The panel view of usage over a chosen range: tokens, days, and the ranked models, projects, languages and tools. For one **agent** or all together. Built from the session transcripts of Pi, Claude Code, Codex and Antigravity and the database of OpenCode, and kept in the dashboard cache, never from state files.
 _Avoid_: stats, usage tab
 
 **Reported state**:

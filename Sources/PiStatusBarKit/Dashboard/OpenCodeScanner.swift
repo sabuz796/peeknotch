@@ -37,23 +37,25 @@ final class OpenCodeScanner: Scanner {
         }
 
         // What was said stays in the file: only times, counts and names are asked for.
-        let used = ["input", "output", "reasoning", "cache.read", "cache.write"].map { "coalesce(json_extract(data, '$.tokens.\($0)'), 0)" }.joined(separator: " + ")
+        let data = Database.json("data")
+        let used = ["input", "output", "reasoning", "cache.read", "cache.write"].map { "coalesce(json_extract(\(data), '$.tokens.\($0)'), 0)" }.joined(separator: " + ")
         for (model, source) in [("$.model.id", "session_message WHERE type IN ('assistant', 'compaction')"),
-                                ("$.modelID", "message WHERE json_extract(data, '$.role') = 'assistant'")] {
-            guard let replies = db.rows("SELECT time_created, json_extract(data, '\(model)'), \(used), json_extract(data, '$.cost') FROM \(source) AND session_id = ?",
+                                ("$.modelID", "message WHERE json_extract(\(data), '$.role') = 'assistant'")] {
+            guard let replies = db.rows("SELECT time_created, json_extract(\(data), '\(model)'), \(used), json_extract(\(data), '$.cost') FROM \(source) AND session_id = ?",
                                         [id], { ($0.seconds(0), $0.text(1), $0.number(2), $0.number(3)) }) else { return nil }
             for (time, model, tokens, cost) in replies where tokens > 0 {
                 var bucket = DayBucket()
-                fold(tokens: number(tokens), cost: cost.isFinite ? max(0, cost) : 0, model: model.isEmpty ? nil : model, into: &bucket)
+                fold(tokens: number(tokens), cost: decimal(cost), model: model.isEmpty ? nil : model, into: &bucket)
                 add(bucket, at: time > 0 ? Date(timeIntervalSince1970: time) : nil, to: &contribution)
             }
         }
 
         // A tool that was stopped or refused did nothing, so it is not counted.
+        let part = Database.json("c.value")
         for (time, name, tool, source) in [
-            ("time_created", "$.name", "data", "session_part WHERE type = 'tool'"),
-            ("m.time_created", "$.name", "c.value", "session_message m, json_each(m.data, '$.content') c WHERE m.type = 'assistant' AND json_extract(c.value, '$.type') = 'tool'"),
-            ("time_created", "$.tool", "data", "part WHERE json_extract(data, '$.type') = 'tool'"),
+            ("time_created", "$.name", data, "session_part WHERE type = 'tool'"),
+            ("m.time_created", "$.name", part, "session_message m, json_each(\(Database.json("m.data")), '$.content') c WHERE m.type = 'assistant' AND json_extract(\(part), '$.type') = 'tool'"),
+            ("time_created", "$.tool", data, "part WHERE json_extract(\(data), '$.type') = 'tool'"),
         ] {
             let state = ["input", "metadata.files", "metadata.filediff.additions"].map { "json_extract(\(tool), '$.state.\($0)')" }.joined(separator: ", ")
             guard let calls = db.rows("SELECT \(time), json_extract(\(tool), '\(name)'), \(state) FROM \(source) AND session_id = ? AND json_extract(\(tool), '$.state.status') = 'completed'",

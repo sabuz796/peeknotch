@@ -15,7 +15,7 @@ final class OrbView: AnimatedView {
     required init?(coder: NSCoder) { fatalError("not supported") }
 
     private static func engine(_ state: Look) -> OrbEngine {
-        OrbEngine(OrbConfig(look: state, size: BotShape.canvas, density: 1, dotSize: 1, tilt: 20, direction: nil))
+        OrbEngine(state, size: BotShape.canvas)
     }
 
     func show(_ newState: Look) {

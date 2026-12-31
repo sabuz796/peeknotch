@@ -117,7 +117,7 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
         small.position = CGPoint(x: 15, y: 15)
         trayView.layer?.addSublayer(small)
         trayView.tapped = { [weak self] in self?.open() }
-        trayView.setAccessibilityLabel("Pi Status")
+        trayView.setAccessibilityLabel("PeekNotch")
         tray.view = trayView
         bar.delegate = self
         bar.defaultItemIdentifiers = [mainId]
@@ -184,7 +184,7 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
             label.centerYAnchor.constraint(equalTo: view.centerYAnchor),
         ])
         view.tapped = { [weak self] in self?.tapped() }
-        view.setAccessibilityLabel("Pi session status")
+        view.setAccessibilityLabel("PeekNotch session status")
         return view
     }
 }

@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 test("pi-statusbar extension state machine", async (t) => {
@@ -66,7 +67,7 @@ test("pi-statusbar extension state machine", async (t) => {
 	});
 
 	const extensionPath = fileURLToPath(new URL("../extensions/pi-statusbar.ts", import.meta.url));
-	const { default: register, paneFromTmux, paneFromCmux, paneFromRex, promptStart, replyStart } = await import(extensionPath);
+	const { default: register, execOut, paneFromTmux, paneFromCmux, paneFromRex, promptStart, replyStart } = await import(extensionPath);
 
 	const handlers = {};
 	const pi = {
@@ -81,7 +82,7 @@ test("pi-statusbar extension state machine", async (t) => {
 	const stateFile = path.join(statusDir, "state.d", "sess-1.json");
 	const readState = () => JSON.parse(fs.readFileSync(stateFile, "utf8"));
 	const stateDirPath = path.join(statusDir, "state.d");
-	const TOTAL = 57;
+	const TOTAL = 64;
 	const done = [];
 
 	function step(name, fn) {
@@ -364,11 +365,42 @@ test("pi-statusbar extension state machine", async (t) => {
 			assert.strictEqual(replyStart({ role: "assistant", content: "é".repeat(400) }), "é".repeat(300)));
 		step("R a user message is not a reply", () => assert.strictEqual(replyStart({ role: "user", content: "x" }), ""));
 
+		step("R many empty lines do not hold Pi up", () => {
+			const t = performance.now();
+			assert.strictEqual(replyStart({ role: "assistant", content: "\n".repeat(200_000) + "  - x" }), "x");
+			assert.ok(performance.now() - t < 500);
+		});
+		await handlers.tool_execution_start({ toolName: "constructor" }, ctx2);
+		step("R a tool named like a part of every object keeps its name", () => assert.strictEqual(read2().label, "Using constructor"));
+
 		// Q. Rex names its pane in the environment.
 		step("Q a Rex pane is read from the environment", () =>
 			assert.deepStrictEqual(paneFromRex({ TERM_PROGRAM: "rex", REX_BLOCK: "block:1" }), { app: "Rex", paneId: "block:1" }));
 		step("Q an inherited REX_BLOCK in another terminal is ignored", () =>
 			assert.strictEqual(paneFromRex({ TERM_PROGRAM: "vscode", REX_BLOCK: "block:1" }), null));
+
+		// S. A state file that holds "null", another session's or its own.
+		const file4 = path.join(statusDir, "state.d", "sess-4.json"), junk = path.join(statusDir, "state.d", "junk.json");
+		const ctx4 = { cwd: "/tmp/fourth", sessionManager: { getSessionId: () => "sess-4", getEntries: () => [] } };
+		for (const file of [file4, junk]) fs.writeFileSync(file, "null");
+		await handlers.session_start(undefined, ctx4);
+		step("S a session starts beside a null file", () => assert.strictEqual(JSON.parse(fs.readFileSync(file4, "utf8")).state, "idle"));
+		step("S the null file is gone", () => assert.ok(!fs.existsSync(junk)));
+		fs.writeFileSync(file4, "null");
+		await handlers.agent_start(undefined, ctx4);
+		step("S a session's own null file is written anew", () => assert.strictEqual(JSON.parse(fs.readFileSync(file4, "utf8")).state, "thinking"));
+
+		fs.rmSync(file4);
+		execFileSync("mkfifo", [file4]);
+		await handlers.agent_start(undefined, ctx4);
+		step("S a pipe in its place does not hold Pi up", () => assert.strictEqual(JSON.parse(fs.readFileSync(file4, "utf8")).state, "thinking"));
+
+		// T. A program that hangs.
+		const asked = performance.now(), hung = await execOut("sleep", ["30"], 100);
+		step("T a hung program is ended and answers nothing", () => {
+			assert.strictEqual(hung, null);
+			assert.ok(performance.now() - asked < 10_000);
+		});
 	} finally {
 		const failed = done.length !== TOTAL;
 		console.log(

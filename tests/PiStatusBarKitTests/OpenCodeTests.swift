@@ -205,6 +205,24 @@ final class OpenCodeTests: XCTestCase {
         XCTAssertFalse(OpenCodeProcess.runsCommand([getpid()], since: before + 60))
     }
 
+    func testHowAProgramWasStarted() throws {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/bash")
+        p.arguments = ["-c", "sleep 5; :", "x", "--model", "-print=why the -q option"]
+        try p.run()
+        defer { p.terminate() }
+        for (name, there) in ["c": true, "print": true, "x": false, "q": false, "PATH": false] {
+            XCTAssertEqual(Processes.hasOption(p.processIdentifier, [name]), there, name)
+        }
+        XCTAssertNil(Processes.firstArgument(-1))
+        // A folder that is a link to another, as the kernel names it.
+        let link = NSTemporaryDirectory() + "pistatusbar-link-\(UUID().uuidString)"
+        try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: "/usr/bin")
+        defer { unlink(link) }
+        XCTAssertEqual(Processes.real(link), "/usr/bin")
+        XCTAssertEqual(Processes.real("/nonexistent"), "/nonexistent")
+    }
+
     // MARK: limits
 
     private func go(_ rolling: Double, resets: Double) -> Data {
@@ -245,6 +263,26 @@ final class OpenCodeTests: XCTestCase {
         usage.tick(now: now + 2000, watched: false)
         XCTAssertEqual(usage.limits.map(\.percent), [90, 100, 7.5])
         XCTAssertEqual(told.count, 1, "open again, and no second news")
+    }
+
+    // SQLite ends an answer at a value that is no JSON.
+    func testOneBadRowHidesNothing() throws {
+        let used = #""model":{"id":"m"},"tokens":{"input":7}"#
+        session("ses_bad")
+        message("assistant", "{\(used)", in: "ses_bad")
+        message("assistant", "{\(used),\"content\":[\"text\",{\"type\":\"tool\",\"name\":\"read\",\"state\":{\"status\":\"completed\"}}]}", in: "ses_bad")
+        sql("INSERT INTO session_part VALUES ('msg_2', 'ses_bad', 0, 'tool', 1, 'no json')")
+        session()
+        message("assistant", "{\(used)}")
+        tool("grep")
+        try tabs(["ses_a", "ses_bad"])
+        let shown = openCode([cli, app]).sessions(now: now)
+        XCTAssertEqual(shown.map(\.label).sorted(), ["", "Searching"])
+        let store = DashboardStore(cachePath: root + "/cache.json", sessionRoot: root + "/pi", openCodePath: root + "/opencode.db")
+        store.setAgents([.openCode])
+        store.runPassNow()
+        XCTAssertEqual(store.lastPassSnapshot.tokens.total, 14)
+        XCTAssertEqual(store.lastPassSnapshot.tools.map(\.label), ["read"])
     }
 
     // MARK: the Dashboard

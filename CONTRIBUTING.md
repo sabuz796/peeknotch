@@ -5,8 +5,8 @@ Issues and pull requests are welcome. CI runs `./scripts/check.sh`; run it befor
 ## How it works
 
 Two small programs, talking through files. No server, no ports. The app itself goes online only for
-its own updates; for the limits it runs the `claude` command, which asks Anthropic, and OpenCode's
-program, which asks OpenCode. Codex's are in its own logs.
+its own updates; for the limits it runs the `claude` command, which asks Anthropic, OpenCode's
+program, which asks OpenCode, and the `agy` command, which asks Google. Codex's are in its own logs.
 
 ```
   Pi (running your agent)
@@ -88,7 +88,8 @@ land untested.
 | `Sources/PiStatusBarKit/StatusController+Claude.swift` | Following Claude Code: its sessions, limits, resets, and Open at Login |
 | `Sources/PiStatusBarKit/StatusController+Codex.swift` | Following Codex: its sessions and opening its app |
 | `Sources/PiStatusBarKit/StatusController+OpenCode.swift` | Following OpenCode: its sessions and limits |
-| `Sources/PiStatusBarKit/Processes.swift` | What the kernel says about running programs, for Codex and OpenCode |
+| `Sources/PiStatusBarKit/StatusController+Antigravity.swift` | Following Antigravity: its sessions and limit |
+| `Sources/PiStatusBarKit/Processes.swift` | What the kernel says about running programs, for Codex, OpenCode and Antigravity |
 | `Sources/PiStatusBarKit/Limits.swift` | A plan's limit, its reset and the bars, for Claude and Codex |
 | `Sources/PiStatusBarKit/Guide.swift` | What is installed, and the welcome and ready cards for a Mac with no session |
 | `Sources/PiStatusBarKit/SessionRules.swift` | The rules for what counts as alive, stale or finished |
@@ -97,14 +98,15 @@ land untested.
 | `Sources/PiStatusBarKit/SpinnerWords.swift` | The words shown while Pi thinks, one per line; edit the list to change them |
 | `Sources/PiStatusBarKit/Bot/` | The menu bar bot: its motion (`BotEngine`), its shape (`BotShape`) and the view (`BotView`); `AnimatedView` stops any mark nobody can see |
 | `Sources/PiStatusBarKit/Updates/` | Updates: `Updater` drives Sparkle, `UpdateState` holds what the cards and the line say |
-| `Sources/PiStatusBarKit/Orbs/` | The orb on each session row: `OrbCore` is Thinking Orbs, unchanged, and `OrbView` draws it |
+| `Sources/PiStatusBarKit/Orbs/` | The orb on each session row: `OrbCore` is Thinking Orbs, cut down to the looks the app shows, and `OrbView` draws it |
 | `Sources/PiStatusBarKit/Notch/` | The notch bar: its rules (`NotchRules`), its window (`NotchController`) and its contents (`NotchView`) |
 | `Sources/PiStatusBarKit/Claude/` | Reading Claude's session files (`ClaudeSessions`), the tool it is using and what it left in the background (`ClaudeActivity`) and limits (`ClaudeUsage`), and the confetti |
 | `Sources/PiStatusBarKit/Codex/` | Finding a running Codex and its sessions (`CodexSessions`), and reading its logs (`CodexLog`) |
 | `Sources/PiStatusBarKit/OpenCode/` | OpenCode's open sessions (`OpenCodeSessions`), the limits of its paid plan (`OpenCodeLimits`), and reading its database (`Database`) |
+| `Sources/PiStatusBarKit/Antigravity/` | Antigravity's open sessions (`AntigravitySessions`) and its weekly limit (`AntigravityLimits`) |
 | `Sources/PiStatusBarKit/TouchBar.swift` | The Touch Bar bot: the private Control Strip calls, the hardware check, the bar it opens |
 | `Sources/PiStatusBarKit/MenuPanel.swift` | The panel: the Now/Dashboard switch, session rows, the ⋯ menu |
-| `Sources/PiStatusBarKit/Sounds.swift` | The two notification sounds and when they fire |
+| `Sources/PiStatusBarKit/Sounds.swift` | The notification sounds |
 | `Sources/PiStatusBarKit/Log.swift` | The JSONL log the app and the extension share |
 | `Sources/PiStatusBarKit/Dashboard/` | The Dashboard: scanning, storing and drawing the numbers (`StatsView.swift`) |
 | `extensions/pi-statusbar.ts` | The Pi extension that writes the session files and holds risky commands |

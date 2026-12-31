@@ -12,6 +12,7 @@ enum Palette {
         case .pi: .pi
         case .codex: .codex
         case .openCode: .openCode
+        case .antigravity: .antigravity
         }
     }
     // Behind a row's text, so faint enough to read it.
@@ -24,8 +25,9 @@ enum Format {
     // MARK: numbers
 
     static func tokens(_ n: Int) -> String {
-        if n >= 1_000_000_000 { return String(format: "%.1fB", Double(n) / 1_000_000_000) }
-        if n >= 1_000_000 { return String(format: "%.1fM", Double(n) / 1_000_000) }
+        // From where the smaller unit would round up to 1000.0.
+        if n >= 999_950_000 { return String(format: "%.1fB", Double(n) / 1_000_000_000) }
+        if n >= 999_950 { return String(format: "%.1fM", Double(n) / 1_000_000) }
         if n >= 1_000 { return String(format: "%.1fK", Double(n) / 1_000) }
         return String(n)
     }
@@ -239,10 +241,10 @@ final class SplitView: NSView {
     var picked: (Agent) -> Void = { _ in }
     private var parts: [Agent: Int] = [:]
     private let buttons = Agent.allCases.map { _ in NSButton(title: "", target: nil, action: nil) }
+    private lazy var row = NSStackView(views: buttons)
 
     init() {
         super.init(frame: .zero)
-        let row = NSStackView(views: buttons)
         row.spacing = 12
         row.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
@@ -260,11 +262,19 @@ final class SplitView: NSView {
 
     func show(_ parts: [Agent: Int], of agents: Set<Agent>) {
         self.parts = parts
+        fill(agents)
+        // No room for the names: then each has its logo, as in the buttons above.
+        if !fits { fill(agents, named: false) }
+        if !fits { fill(agents, named: false, short: true) }
+        needsDisplay = true
+    }
+    private var fits: Bool { row.fittingSize.width <= StatsView.inner + 6 } // a button pads its title
+
+    private func fill(_ agents: Set<Agent>, named: Bool = true, short: Bool = false) {
         for (agent, button) in zip(Agent.allCases, buttons) {
             button.isHidden = !agents.contains(agent)
             let text = NSMutableAttributedString()
-            // Four names do not fit; then each has its logo, as in the buttons above.
-            if agents.count > 3, let logo = LanguageMarks.mark(of: agent)?.sized(12) {
+            if !named, let logo = LanguageMarks.mark(of: agent)?.sized(12) {
                 let picture = NSTextAttachment()
                 (picture.image, picture.bounds) = (logo, NSRect(x: 0, y: -2, width: 12, height: 12))
                 text.append(NSAttributedString(attachment: picture))
@@ -275,13 +285,13 @@ final class SplitView: NSView {
                     .foregroundColor: NSColor.secondaryLabelColor, .font: Format.text(.callout)]))
             }
             let tokens = Format.tokens(parts[agent] ?? 0)
-            text.append(NSAttributedString(string: tokens, attributes: [
+            let number = short ? tokens.replacingOccurrences(of: #"(\d{3})\.\d"#, with: "$1", options: .regularExpression) : tokens
+            text.append(NSAttributedString(string: number, attributes: [
                 .foregroundColor: NSColor.labelColor, .font: Format.mono(.callout, weight: .medium)]))
             button.attributedTitle = text
             button.toolTip = "Show only " + agent.label
             button.setAccessibilityLabel("\(agent.label), \(tokens) tokens")
         }
-        needsDisplay = true
     }
     @objc private func pick(_ sender: NSButton) {
         if let i = buttons.firstIndex(of: sender) { picked(Agent.allCases[i]) }
@@ -314,21 +324,27 @@ final class RankedListView: NSView {
             stack.trailingAnchor.constraint(equalTo: trailingAnchor),
             stack.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
+        func say(_ text: String) {
+            let label = NSTextField(wrappingLabelWithString: text)
+            label.isSelectable = false
+            label.font = Format.rowText
+            label.textColor = .secondaryLabelColor
+            stack.addArrangedSubview(label)
+        }
         // An empty list says so, instead of leaving a blank area.
         if rows.isEmpty {
-            let empty = NSTextField(wrappingLabelWithString: reason)
-            empty.isSelectable = false
-            empty.font = Format.rowText
-            empty.textColor = .secondaryLabelColor
-            stack.addArrangedSubview(empty)
+            say(reason)
             stack.edgeInsets = NSEdgeInsets(top: 6, left: 8, bottom: 6, right: 8)
         }
-        for (index, row) in rows.enumerated() {
+        // Every row is a view: a thousand folders, as with many worktrees, held up the app for a second.
+        let most = 100
+        for (index, row) in rows.prefix(most).enumerated() {
             let fraction = maxValue > 0 ? CGFloat(row.magnitude / maxValue) : 0
             let view = RankedRowView(row: row, fraction: fraction, leader: index == leader)
             stack.addArrangedSubview(view)
             view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
+        if rows.count > most { say("and \(Format.count(rows.count - most)) more") }
     }
     required init?(coder: NSCoder) { fatalError("not supported") }
 }

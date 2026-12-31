@@ -6,8 +6,9 @@ final class GuideTests: XCTestCase {
     func testWhatIsInstalled() throws {
         let home = NSTemporaryDirectory() + "pistatusbar-guide-\(UUID().uuidString)", files = FileManager.default
         defer { try? files.removeItem(atPath: home) }
-        func found(app: Bool = false, codexApp: Bool = false, openCodeApp: Bool = false) -> Set<SessionSource> {
-            StatusController.findInstalled(home: home, folders: [home + "/bin"], claudeApp: app, codexApp: codexApp, openCodeApp: openCodeApp)
+        func found(app: Bool = false, codexApp: Bool = false, openCodeApp: Bool = false, antigravityApp: Bool = false) -> Set<SessionSource> {
+            StatusController.findInstalled(home: home, folders: [home + "/bin"], claudeApp: app, codexApp: codexApp, openCodeApp: openCodeApp,
+                                            antigravityApp: antigravityApp)
         }
         func folder(_ path: String) throws { try files.createDirectory(atPath: home + path, withIntermediateDirectories: true) }
         try folder("/bin")
@@ -38,11 +39,18 @@ final class GuideTests: XCTestCase {
         try folder("/.opencode/bin") // where its own installer puts it
         XCTAssertTrue(files.createFile(atPath: home + "/.opencode/bin/opencode", contents: nil, attributes: [.posixPermissions: 0o755]))
         XCTAssertEqual(found(openCodeApp: true), [.pi, .claudeCLI, .codexCLI, .openCodeCLI, .openCodeApp])
+        try folder("/.gemini/antigravity") // the app's own
+        XCTAssertEqual(found(antigravityApp: true), [.pi, .claudeCLI, .codexCLI, .openCodeCLI, .antigravityApp])
+        try folder("/.gemini/antigravity-cli")
+        XCTAssertEqual(found(), [.pi, .claudeCLI, .codexCLI, .openCodeCLI, .antigravityCLI])
+        try files.removeItem(atPath: home + "/.gemini/antigravity-cli")
+        XCTAssertTrue(files.createFile(atPath: home + "/bin/agy", contents: nil, attributes: [.posixPermissions: 0o755]))
+        XCTAssertEqual(found(), [.pi, .claudeCLI, .codexCLI, .openCodeCLI, .antigravityCLI])
     }
 
     func testWhatIsSaid() {
         func said(_ s: Set<SessionSource>) -> String { Guide(followed: s).text }
-        XCTAssertEqual(said([]), "I show your Pi, Claude Code, Codex and OpenCode sessions up here. Get one of them to begin:")
+        XCTAssertEqual(said([]), "I show your Pi, Claude Code, Codex, OpenCode and Antigravity sessions up here. Get one of them to begin:")
         XCTAssertEqual(said([.pi]), "Start Pi in your terminal and I’ll appear.")
         XCTAssertEqual(said([.claudeCLI]), "Start Claude Code in your terminal and I’ll appear.")
         XCTAssertEqual(said([.claudeApp]), "Start a Code session in the Claude app and I’ll appear.")
@@ -50,10 +58,19 @@ final class GuideTests: XCTestCase {
         XCTAssertEqual(said([.codexApp]), "Start a task in the Codex app and I’ll appear.")
         XCTAssertEqual(said([.openCodeCLI]), "Start OpenCode in your terminal and I’ll appear.")
         XCTAssertEqual(said([.openCodeApp]), "Start a session in the OpenCode app and I’ll appear.")
-        XCTAssertEqual(said([.claudeApp, .codexApp]), "Start the Claude app or the Codex app and I’ll appear.")
-        XCTAssertEqual(said([.claudeApp, .pi]), "Start Pi or the Claude app and I’ll appear.")
-        XCTAssertEqual(said([.claudeApp, .claudeCLI, .pi]), "Start Pi, Claude CLI or the Claude app and I’ll appear.")
-        XCTAssertEqual(Guide(followed: []).buttons, [.getPi, .getClaude, .getCodex, .getOpenCode, .quit])
+        XCTAssertEqual(said([.antigravityCLI]), "Start Antigravity in your terminal and I’ll appear.")
+        XCTAssertEqual(said([.antigravityApp]), "Start a conversation in the Antigravity app and I’ll appear.")
+        XCTAssertEqual(said([.claudeApp, .codexApp]), "Open Claude or Codex and I’ll appear.")
+        XCTAssertEqual(said([.claudeApp, .pi]), "Open Pi or Claude and I’ll appear.")
+        XCTAssertEqual(said([.claudeApp, .claudeCLI, .pi]), "Open Pi or Claude and I’ll appear.")
+        XCTAssertEqual(said([.claudeApp, .claudeCLI]), "Open Claude and I’ll appear.", "one agent, both ways")
+        XCTAssertEqual(said(Set(SessionSource.allCases)), "Open Pi, Claude, Codex, OpenCode or Antigravity and I’ll appear.")
+        XCTAssertEqual(Guide(followed: []).buttons, [.getPi, .getClaude, .getCodex, .getOpenCode, .getAntigravity, .quit])
+        let buttons = GuideButtons()
+        for _ in 1...2 { buttons.show(Guide(followed: []).buttons) }
+        XCTAssertEqual(buttons.buttons.map(\.label), ["Pi", "Claude", "Codex", "OpenCode", "Antigravity", "Quit"])
+        XCTAssertLessThanOrEqual(buttons.fittingSize.width, NotchRules.openWidth - 32, "they fit in the card")
+        XCTAssertEqual(buttons.fittingSize.height, 72, "two rows, as the panel leaves room for")
         XCTAssertEqual(Guide(followed: [.pi]).buttons, [.ok], "Pi starts the app by itself")
         XCTAssertEqual(Guide(followed: [.pi, .claudeCLI]).buttons, [.login, .ok])
     }
@@ -66,7 +83,7 @@ final class GuideTests: XCTestCase {
         return bar
     }
     private func click(_ bar: NotchController, _ title: String) {
-        bar.view.guideButtons.arrangedSubviews.compactMap { $0 as? NotchButton }.first { $0.label == title }?.performClick(nil)
+        bar.view.guideButtons.buttons.first { $0.label == title }?.performClick(nil)
     }
 
     func testTheWelcomeStaysUntilSomethingIsInstalled() {

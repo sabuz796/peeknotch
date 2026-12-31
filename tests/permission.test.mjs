@@ -84,11 +84,18 @@ test("which commands are risky", () => {
 	for (const c of ["rm -rf build", "rm -fr build", "rm -r x", "rm -f -r x", "rm x --recursive", "rm \\\n -rf x",
 		"cd a && sudo npm link", "chmod 777 f", "chmod -R 0777 f", "chown 777 f",
 		"/bin/rm -rf x", "find . | xargs rm -r", "git rm -r --cached dist", "sudo ls", "A=1 sudo ls", "/usr/bin/sudo ls", "ls | sudo tee f",
-		"if true; then sudo ls; fi", "echo $(sudo cat f)", "bash -c 'sudo ls'", "cat f | xargs -0 sudo ls", "env -i sudo ls", "\\sudo ls", "case $a in b) sudo ls;; esac", "eval sudo ls", "watch -n 5 sudo ls", "find . -exec sudo rm {} +", "echo a\nsudo ls"]) assert.strictEqual(isRisky(c), true, c);
+		"if true; then sudo ls; fi", "echo $(sudo cat f)", "bash -c 'sudo ls'", "cat f | xargs -0 sudo ls", "env -i sudo ls", "\\sudo ls", "case $a in b) sudo ls;; esac", "eval sudo ls", "watch -n 5 sudo ls", "find . -exec sudo rm {} +", "echo a\nsudo ls", "A=a\\;b sudo ls", "echo \\\\; sudo ls"]) assert.strictEqual(isRisky(c), true, c);
 	for (const c of ["ls -r", "rm file.txt", "rm -f file.txt", "rm a; ls -r", "npm run build", "chmod 644 f", "echo pseudocode",
 		"docker run --rm -v $PWD:/app python:3 pip install -r requirements.txt", "docker run --rm img ls -lr", "grep -rn sudo docs/",
 		'grep -rn "sudo" docs/', "git commit -m 'explain sudo rules'", "which sudo"])
 		assert.strictEqual(isRisky(c), false, c);
+});
+
+test("a very long command does not hold Pi up", () => {
+	const t = performance.now();
+	for (const part of ["rm ", "rm -r_ ", "env ", "env a=b ", "\n", " ", "time /a/sudo "]) assert.strictEqual(isRisky("rm env " + part.repeat(300_000 / part.length)), part === "time /a/sudo ", part);
+	assert.strictEqual(isRisky("rm -" + "r".repeat(300_000) + "_"), false);
+	assert.ok(performance.now() - t < 2000);
 });
 
 test("the terminal question spells out what hides", async () => {
@@ -125,6 +132,16 @@ test("the app's Allow closes the terminal question and runs the command", async 
 	assert.strictEqual(s.state().state, "thinking");
 	assert.strictEqual(s.state().request, null);
 	assert.deepStrictEqual(fs.readdirSync(answers), []);
+});
+
+test("an answer that cannot be deleted still counts and does not end Pi", async (t) => {
+	const s = session("kept");
+	const result = s.run("rm -rf x");
+	const req = await until(() => s.state().request);
+	answer(req.id, '{"decision":"allow"}');
+	fs.chmodSync(answers, 0o500);
+	t.after(() => { fs.chmodSync(answers, 0o700); fs.rmSync(path.join(answers, req.id + ".json")); });
+	assert.strictEqual(await result, undefined);
 });
 
 test("the app's Deny closes the terminal question and blocks the command", async () => {

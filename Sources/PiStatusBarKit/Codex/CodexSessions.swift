@@ -39,7 +39,7 @@ final class CodexSessions {
             let own = p.logs.map { read($0, p, now: now) }.filter(\.isSession)
             if p.hasTerminal {
                 // A CLI shows one session at a time: the last one used.
-                guard let log = own.max(by: { $0.startedAt < $1.startedAt }) else {
+                guard let log = own.max(by: { $0.usedAt < $1.usedAt }) else {
                     // A script has no session before its log; it is gone or has one soon.
                     return p.logs.isEmpty && p.isSession && now - p.start >= 3 ? [Session(codex: nil, in: p, name: "", now: now)] : []
                 }
@@ -63,8 +63,8 @@ final class CodexSessions {
     // Codex names its threads by itself, in one list that only grows: the last name counts.
     private func readNames() {
         let path = root + "/session_index.jsonl"
-        guard let date = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date, date != namesDate,
-              let text = FileManager.default.contents(atPath: path) else { return }
+        guard let date = fileAttributes(path)?[.modificationDate] as? Date, date != namesDate,
+              let text = smallFile(path) else { return }
         namesDate = date
         for line in text.split(separator: 10) {
             guard let entry = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
@@ -134,7 +134,8 @@ extension Session {
 extension CodexProcess {
     // Every Codex of this user, with what it holds open in its folder.
     static func running(root: String) -> [CodexProcess] {
-        Processes.all().filter { Processes.name($0) == "codex" }.compactMap { pid in
+        let root = Processes.real(root)
+        return Processes.all().filter { Processes.name($0) == "codex" }.compactMap { pid in
             guard let info = Processes.info(pid) else { return nil }
             let files = Processes.openFiles(pid)
             return CodexProcess(pid: pid, start: Processes.start(info), hasTerminal: Processes.hasTerminal(info), cwd: Processes.folder(pid),

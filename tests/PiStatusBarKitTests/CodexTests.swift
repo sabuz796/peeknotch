@@ -120,6 +120,11 @@ final class CodexTests: XCTestCase {
         let filler = line("response_item", #"{"type":"message","text":"\#(String(repeating: "x", count: 1000))"}"#)
         write(meta() + line("event_msg", start) + context() + String(repeating: filler, count: 600))
         XCTAssertEqual(codex().sessions(now: now).map(\.state), ["thinking"])
+        // Finished, its start is not looked for. It is still the one used last.
+        let old = "00000000-0000-7000-8000-000000000004"
+        write(meta(id: old) + line("event_msg", #"{"type":"task_started","started_at":1798589420}"#) + line("turn_context", #"{"cwd":"/w/old"}"#), id: old)
+        write(meta() + line("event_msg", start) + context() + String(repeating: filler, count: 600) + line("event_msg", end))
+        XCTAssertEqual(codex(logs: [path(old), path()]).sessions(now: now).map(\.cwd), ["/w/shop"])
     }
 
     func testOnlySomeonesOwnSessionsShow() {

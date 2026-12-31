@@ -69,6 +69,7 @@ final class NotchView: NSView {
     private let title = panelLabel("Wants to run a risky command", font: .systemFont(ofSize: 14, weight: .semibold))
     private let note = panelLabel("", font: .systemFont(ofSize: 12), color: .secondaryLabelColor)
     private let command = NSTextField(wrappingLabelWithString: "")
+    private var asked: String? // the command it holds
     private let scroll = NSScrollView()
     private let empty = panelLabel("No sessions", color: .secondaryLabelColor)
     private let body = NSStackView()
@@ -365,11 +366,12 @@ final class NotchView: NSView {
     // MARK: the question
 
     private func show(_ ask: NotchRules.Ask, waiting: Int) {
-        let text = NotchRules.visible(ask.command)
-        if command.stringValue != text {
-            command.stringValue = text
+        if asked != ask.command {
+            asked = ask.command
+            command.stringValue = NotchRules.visible(ask.command)
             let width = Self.inner - 24
-            let height = command.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 100_000)).height ?? 0
+            // All of it, or empty lines could push the end out of reach.
+            let height = command.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)).height ?? 0
             command.frame = NSRect(x: 12, y: 10, width: width, height: height)
             scroll.documentView?.frame = NSRect(x: 0, y: 0, width: Self.inner, height: height + 20)
             scroll.documentView?.scroll(.zero)

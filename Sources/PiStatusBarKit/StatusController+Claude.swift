@@ -2,7 +2,7 @@ import Cocoa
 import ServiceManagement
 
 // Claude Code beside Pi: which sessions are followed, the plans' limits, and the
-// moment one starts over. Codex and OpenCode have their own files.
+// moment one starts over. Codex, OpenCode and Antigravity have their own files.
 extension StatusController {
     var followed: Set<SessionSource> { SessionRules.followed(installed: installed, hidden: hidden) }
     var unfollowed: Set<SessionSource> { hidden.subtracting(followed) }
@@ -49,6 +49,7 @@ extension StatusController {
         claudeMTimes = [:]
         codex.forget()
         openCode.forget()
+        antigravity.forget()
         reloadSessions()
         followAgents()
         forgetLimits()
@@ -57,13 +58,13 @@ extension StatusController {
     // The Dashboard counts what the session list follows.
     func followAgents() {
         let others: Set<Agent> = Set((claudeHasRun ? [.claude] : []) + (codexHasRun ? [.codex] : [])
-                                     + (openCodeHasRun ? [.openCode] : []))
+                                     + (openCodeHasRun ? [.openCode] : []) + (antigravityHasRun ? [.antigravity] : []))
         dashboard.setAgents(followed.contains(.pi) || others.isEmpty ? others.union([.pi]) : others)
     }
 
     // MARK: limits
 
-    var limits: [PlanLimit] { usage.limits + codex.limits + openCodeUsage.limits }
+    var limits: [PlanLimit] { usage.limits + codex.limits + openCodeUsage.limits + antigravityUsage.limits }
     // For one that was chosen and has no limit.
     var todayUse: [Agent: String] {
         let known = Set(limits.map(\.kind.agent)), today = DayKey.key(Date())
@@ -76,6 +77,7 @@ extension StatusController {
         case .claude: claudeHasRun
         case .codex: codexHasRun
         case .openCode: openCodeHasRun
+        case .antigravity: antigravityHasRun
         }
     }
     private func readsLimits(of agent: Agent) -> Bool { chosenLimits[agent] != false && hasRun(agent) }
@@ -84,6 +86,7 @@ extension StatusController {
         if !readsLimits(of: .claude) { usage.forget() }
         if !readsLimits(of: .codex) { codex.forgetLimits() }
         if !readsLimits(of: .openCode) { openCodeUsage.forget() }
+        if !readsLimits(of: .antigravity) { antigravityUsage.forget() }
     }
 
     // The choice is about what the menu showed as on.
@@ -102,6 +105,7 @@ extension StatusController {
         if readsLimits(of: .claude) { usage.tick(now: now, watched: notch.isOpen || panelIsOpen) }
         if readsLimits(of: .codex) { codex.tickLimits(now: now) }
         if readsLimits(of: .openCode) { openCodeUsage.tick(now: now, watched: notch.isOpen || panelIsOpen, canAsk: openCode.server != nil) }
+        if readsLimits(of: .antigravity) { antigravityUsage.tick(now: now, watched: notch.isOpen || panelIsOpen, canAsk: antigravity.isOpen) }
         let use = todayUse
         if !use.isEmpty, notch.isOpen || panelIsOpen, abs(now - countedAt) >= 10 {
             countedAt = now
@@ -116,6 +120,7 @@ extension StatusController {
         resets = []
         iconView.show(.done)
         notch.showLead(.done, badge: iconView.badge)
+        if showConfetti { cues.play(.confetti) }
         // With the bot in the menu bar, only the sign says why.
         if showConfetti || !notch.isOn { Confetti.fall(title: notch.isOn ? nil : title, paper: showConfetti) }
     }
@@ -138,14 +143,15 @@ extension StatusController {
 
     // An agent's own app opens the session itself. For a terminal, the app
     // its process runs in comes to the front.
-    // shortcut: not the exact tab, add it when their files name the terminal's pane.
+    // shortcut: the exact tab only in Rex and tmux, which say what runs in each; add
+    // another terminal when it does too.
     func focusOther(_ s: Session) {
         if let link = s.appLink, s.source.isApp {
             NSWorkspace.shared.open(link)
         } else if let app = Self.hostApp(of: s.pid) {
             NSWorkspace.shared.openApplication(at: app, configuration: .init())
         } else {
-            focusTmuxPane(id: s.id, pid: s.pid)
+            focusPane(id: s.id, pid: s.pid)
         }
     }
 

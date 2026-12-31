@@ -6,18 +6,20 @@ struct PlanLimit: Equatable {
         case session, weekly = "weekly_all" // Claude's names for its own
         case codexSession, codexWeekly, codexMonthly
         case openCodeSession, openCodeWeekly, openCodeMonthly
+        case antigravityWeekly
 
         var agent: Agent {
             switch self {
             case .session, .weekly: .claude
             case .codexSession, .codexWeekly, .codexMonthly: .codex
             case .openCodeSession, .openCodeWeekly, .openCodeMonthly: .openCode
+            case .antigravityWeekly: .antigravity
             }
         }
         var span: String {
             switch self {
             case .session, .codexSession, .openCodeSession: "5-hour"
-            case .weekly, .codexWeekly, .openCodeWeekly: "weekly"
+            case .weekly, .codexWeekly, .openCodeWeekly, .antigravityWeekly: "weekly"
             case .codexMonthly, .openCodeMonthly: "monthly"
             }
         }
@@ -53,6 +55,7 @@ enum PlanLimits {
         case .claude: "5-hour and weekly"
         case .codex: "5-hour and weekly, or monthly if free"
         case .openCode: "5-hour, weekly and monthly with Go, or today's use"
+        case .antigravity: "Weekly, for the Gemini models"
         }
     }
     // For an agent that was chosen and has no limit: what it used today.
@@ -119,6 +122,8 @@ extension NSColor {
     static let codex = NSColor(srgbRed: 0x87 / 255, green: 0x5A / 255, blue: 0xE2 / 255, alpha: 1)
     // The light grey of OpenCode's logo, a little darker: a whole bar of it glares.
     static let openCode = NSColor(srgbRed: 0xC4 / 255, green: 0xBF / 255, blue: 0xBF / 255, alpha: 1)
+    // The green in Antigravity's logo: its blue is too close to Pi's.
+    static let antigravity = NSColor(srgbRed: 0x34 / 255, green: 0xA8 / 255, blue: 0x53 / 255, alpha: 1)
 }
 
 // The limits of the plans, below the sessions in the notch bar and the Now view.
@@ -144,8 +149,10 @@ final class LimitsView: NSStackView {
     func show(_ limits: [PlanLimit], use today: [Agent: String] = [:], now: Double = Date().timeIntervalSince1970) {
         for row in rows { row.show(limits.first { $0.kind == row.kind }, now: now) }
         for row in use {
-            row.isHidden = today[row.agent] == nil
-            row.reset.stringValue = today[row.agent] ?? ""
+            let text = today[row.agent] ?? ""
+            row.isHidden = text.isEmpty
+            guard row.reset.stringValue != text else { continue }
+            row.reset.stringValue = text
             row.setAccessibilityValue(row.reset.stringValue)
         }
     }
@@ -157,6 +164,7 @@ final class LimitRow: NSView {
     let reset = panelLabel("", font: .monospacedDigitSystemFont(ofSize: 12, weight: .regular), color: .secondaryLabelColor)
     let percent = panelLabel("", font: .monospacedDigitSystemFont(ofSize: 12, weight: .regular))
     private var part: CGFloat = 0
+    private var shown: (limit: PlanLimit, at: Int)?
 
     init(_ agent: Agent, _ kind: PlanLimit.Kind?) {
         (self.agent, self.kind) = (agent, kind)
@@ -190,6 +198,10 @@ final class LimitRow: NSView {
     func show(_ limit: PlanLimit?, now: Double) {
         isHidden = limit == nil
         guard let limit else { return }
+        // Asked on every tick, also while closed, and writing the date is most of a tick's work.
+        let at = Int(now / 10)
+        guard shown?.limit != limit || shown?.at != at else { return }
+        shown = (limit, at)
         reset.stringValue = PlanLimits.resetText(limit.resetsAt, now: now)
         percent.stringValue = "\(Int(limit.percent.rounded()))%"
         setAccessibilityValue(SessionReading.joined([percent.stringValue + " used", reset.stringValue], separator: ", "))

@@ -8,10 +8,6 @@ extension StatusController {
 
     func reloadCodex() {
         guard FileManager.default.fileExists(atPath: codex.root + "/sessions") else { return }
-        let off = unfollowed
-        let open = codex.sessions(now: Date().timeIntervalSince1970).filter { !off.contains($0.source) }
-        let ids = Set(open.map(\.id))
-        for s in Array(sessions.values) where s.source.agent == .codex && !ids.contains(s.id) { forget(s.id) }
-        for s in open { sessions[s.id] = s }
+        replaceSessions(of: .codex, with: codex.sessions(now: Date().timeIntervalSince1970))
     }
 }

@@ -11,6 +11,7 @@ enum SessionSource: String, CaseIterable {
     case pi = "showPi", claudeCLI = "showClaudeCLI", claudeApp = "showClaudeApp" // the settings' keys
     case codexCLI = "showCodexCLI", codexApp = "showCodexApp"
     case openCodeCLI = "showOpenCodeCLI", openCodeApp = "showOpenCodeApp"
+    case antigravityCLI = "showAntigravityCLI", antigravityApp = "showAntigravityApp"
 
     var agent: Agent {
         switch self {
@@ -18,9 +19,10 @@ enum SessionSource: String, CaseIterable {
         case .claudeCLI, .claudeApp: .claude
         case .codexCLI, .codexApp: .codex
         case .openCodeCLI, .openCodeApp: .openCode
+        case .antigravityCLI, .antigravityApp: .antigravity
         }
     }
-    var isApp: Bool { [.claudeApp, .codexApp, .openCodeApp].contains(self) }
+    var isApp: Bool { [.claudeApp, .codexApp, .openCodeApp, .antigravityApp].contains(self) }
 
     var title: String {
         switch self {
@@ -31,6 +33,8 @@ enum SessionSource: String, CaseIterable {
         case .codexApp: "Codex App"
         case .openCodeCLI: "OpenCode CLI"
         case .openCodeApp: "OpenCode App"
+        case .antigravityCLI: "Antigravity CLI"
+        case .antigravityApp: "Antigravity App"
         }
     }
 
@@ -51,6 +55,7 @@ extension Agent {
         case .pi: nil
         case .codex: codexAppID
         case .openCode: openCodeAppID
+        case .antigravity: antigravityAppID
         }
     }
 }

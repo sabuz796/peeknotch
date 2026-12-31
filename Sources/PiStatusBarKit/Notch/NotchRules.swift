@@ -41,10 +41,10 @@ enum NotchRules {
     }
 
     // The card that opens by itself when a turn finishes. Its button says which
-    // agent it goes back to, and nothing another agent than Pi said is shown.
+    // agent it goes back to, not whether that is in a terminal or an app, and nothing another agent than Pi said is shown.
     static func finished(_ s: Session, now: Double) -> Card {
         var c = card(s, finishedAt: now, now: now)
-        c.terminal = s.source == .pi ? c.terminal.map { _ in "Terminal" } : s.source.agent.label
+        if s.source != .pi || c.terminal != nil { c.terminal = s.source.agent.label }
         if s.source != .pi { c.message = "" }
         return c
     }

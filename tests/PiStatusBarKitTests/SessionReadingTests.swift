@@ -71,6 +71,8 @@ final class SessionReadingTests: XCTestCase {
                        "thinking past the 3 minute cap")
         XCTAssertEqual(SessionReading.effectiveState(state: "thinking", ts: now - 30, now: now), "thinking",
                        "a heartbeat keeps work alive")
+        XCTAssertEqual(SessionReading.effectiveState(state: "thinking", ts: now + 200, now: now), "idle",
+                       "a clock that was set back does not keep it for ever")
         XCTAssertEqual(SessionReading.effectiveState(state: "done", ts: now, now: now), "idle",
                        "a settled turn shows as idle")
     }
@@ -321,5 +323,9 @@ final class SessionReadingTests: XCTestCase {
         XCTAssertNil(SessionReading.badge(.idle, finishedAt: finished, now: now + 4), "gone after 4 s")
         XCTAssertNil(SessionReading.badge(.idle, finishedAt: finished, now: now - 10),
                      "a clock stepped back does not pin the tick")
+    }
+
+    func testTheClock() {
+        XCTAssertEqual([0, 59, 60, 3599, 3600, 7503, 90061].map(SessionReading.elapsed), ["0s", "59s", "1m 0s", "59m 59s", "1h 0m", "2h 5m", "25h 1m"])
     }
 }

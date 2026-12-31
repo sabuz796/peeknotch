@@ -239,6 +239,54 @@ final class DashboardAgentsTests: XCTestCase {
         XCTAssertEqual(shown(2, worked), [])
     }
 
+    func testTheFirstReadSaysThatItCounts() throws {
+        func texts(_ v: NSView) -> [String] { v.isHidden ? [] : ((v as? NSTextField).map { [$0.stringValue] } ?? []) + v.subviews.flatMap(texts) }
+        write(line("m1"))
+        let s = store(), view = StatsView(store: s)
+        view.apply(s.snapshot)
+        XCTAssertEqual(texts(view).filter { !$0.isEmpty }, ["…", "Reading your history", "This takes a moment the first time."])
+        s.setAgents([.pi, .claude])
+        let read = expectation(description: "read")
+        s.refresh { shot in
+            XCTAssertFalse(shot.isCounting)
+            view.apply(shot)
+            read.fulfill()
+        }
+        wait(for: [read], timeout: 5)
+        XCTAssertTrue(texts(view).contains("433"))
+        XCTAssertFalse(texts(view).contains("…"))
+        // Numbers of an earlier day show at once, also before this start's first read.
+        s.saveNow()
+        let again = store(), loaded = expectation(description: "loaded")
+        again.setRange(.month) { XCTAssertFalse($0.isCounting); XCTAssertEqual($0.tokens.total, 433); loaded.fulfill() }
+        wait(for: [loaded], timeout: 5)
+    }
+
+    func testNoWorkAtAllIsNotCounting() {
+        let s = store()
+        s.runPassNow()
+        XCTAssertFalse(s.lastPassSnapshot.isCounting)
+        XCTAssertEqual(s.lastPassSnapshot.tokens.total, 0)
+    }
+
+    // The open Dashboard asks every five seconds.
+    func testTheSameNumbersKeepTheirViews() throws {
+        func all<V: NSView>(_ v: NSView, _: V.Type) -> [V] { ((v as? V).map { [$0] } ?? []) + v.subviews.flatMap { all($0, V.self) } }
+        let view = StatsView(store: store())
+        var shot = DashboardSnapshot()
+        shot.tokens.total = 5
+        shot.days = [DayUsage(day: "2026-12-30", tokens: 2, cost: 0), DayUsage(day: "2026-12-31", tokens: 3, cost: 0)]
+        shot.models = [RankedEntry(key: "m", label: "m", tokens: 5, cost: 0, count: 1)]
+        view.apply(shot)
+        let chart = try XCTUnwrap(all(view, ColumnChartView.self).first), row = try XCTUnwrap(all(view, RankedRowView.self).first)
+        view.apply(shot)
+        XCTAssertTrue(all(view, ColumnChartView.self).first === chart)
+        XCTAssertTrue(all(view, RankedRowView.self).first === row)
+        shot.models[0].tokens = 6
+        view.apply(shot)
+        XCTAssertFalse(all(view, RankedRowView.self).first === row, "new numbers show")
+    }
+
     func testAMovedTranscriptIsCountedOnce() throws {
         write(line("m1"))
         write(line("m2"), "gone.jsonl")
@@ -303,7 +351,7 @@ final class DashboardAgentsTests: XCTestCase {
 
     func testThePartsOfABar() {
         func parts(_ claude: Int, _ length: CGFloat = 100) -> [[CGFloat]] {
-            Format.parts(of: length, [.claude: claude, .pi: 10000 - claude]).dropLast(2).map { [$0.x, $0.width] }
+            Format.parts(of: length, [.claude: claude, .pi: 10000 - claude]).dropLast(3).map { [$0.x, $0.width] }
         }
         XCTAssertEqual(parts(5000), [[0, 49], [51, 49]])
         XCTAssertEqual(parts(0), [[0, 0], [0, 100]])
@@ -311,11 +359,44 @@ final class DashboardAgentsTests: XCTestCase {
         XCTAssertEqual(parts(9999), [[0, 96], [98, 2]], "a small part stays visible")
         XCTAssertEqual(parts(5000, 4), [[0, 4], [0, 0]], "too short to split")
         let four = Format.parts(of: 106, [.claude: 50, .pi: 30, .codex: 10, .openCode: 10])
-        XCTAssertEqual(four.map(\.x), [0, 52, 84, 96])
-        XCTAssertEqual(four.map(\.width), [50, 30, 10, 10])
-        XCTAssertEqual(Format.parts(of: 100, [:]).map(\.width), [0, 100, 0, 0], "a cost without tokens is Pi's")
+        XCTAssertEqual(four.dropLast().map(\.x), [0, 52, 84, 96])
+        XCTAssertEqual(four.map(\.width), [50, 30, 10, 10, 0])
+        XCTAssertEqual(Format.parts(of: 100, [:]).map(\.width), [0, 100, 0, 0, 0], "a cost without tokens is Pi's")
         XCTAssertEqual(Format.split([.claude: 3858, .pi: 577, .codex: 0], Format.tokens), "Claude 3.9K\nPi 577")
         XCTAssertEqual(Format.split([:], Format.tokens), "0")
         XCTAssertEqual(Format.tokens(1_181_434_081), "1.2B")
+        XCTAssertEqual([999, 1000, 999_949, 999_950, 999_949_999, 999_950_000].map(Format.tokens), ["999", "1.0K", "999.9K", "1.0M", "999.9M", "1.0B"])
+    }
+
+    // The panel is 340 points wide, with a margin of 14 on each side.
+    func testEveryAgentCanBePickedWhicheverAreOn() throws {
+        let view = StatsView(store: store())
+        view.widthAnchor.constraint(equalToConstant: 340).isActive = true
+        func buttons(_ v: NSView) -> [NSButton] { v.isHidden ? [] : ((v as? NSButton).map { [$0] } ?? []) + v.subviews.flatMap(buttons) }
+        for pick in 1..<(1 << Agent.allCases.count) {
+            var shot = DashboardSnapshot()
+            shot.agents = Set(Agent.allCases.enumerated().filter { pick & (1 << $0.offset) != 0 }.map(\.element))
+            for agent in shot.agents { shot.parts[agent] = 888_800_000 }
+            shot.tokens.total = 888_800_000
+            view.apply(shot)
+            view.layoutSubtreeIfNeeded()
+            for b in buttons(view) {
+                let frame = view.convert(b.bounds, from: b)
+                XCTAssertGreaterThanOrEqual(frame.minX, 10, "\(shot.agents.map(\.label)) \(b.title)")
+                XCTAssertLessThanOrEqual(frame.maxX, 330, "\(shot.agents.map(\.label)) \(b.title)")
+                if b.image != nil, b.title.isEmpty, let cell = b.cell as? NSButtonCell {
+                    XCTAssertEqual(cell.imageRect(forBounds: b.bounds).midX, b.bounds.midX, accuracy: 1, "its logo is in the middle")
+                }
+            }
+        }
+    }
+
+    func testALongListShowsItsFirstHundredRows() {
+        let list = RankedListView(rows: (1...1234).map { RankedRow("p\($0)", "1", 1) }, empty: "")
+        let shown = (list.subviews[0] as? NSStackView)?.arrangedSubviews ?? []
+        XCTAssertEqual(shown.count, 101)
+        XCTAssertEqual((shown.last as? NSTextField)?.stringValue, "and \(Format.count(1134)) more")
+        let short = RankedListView(rows: (1...100).map { RankedRow("p\($0)", "1", 1) }, empty: "")
+        XCTAssertEqual((short.subviews[0] as? NSStackView)?.arrangedSubviews.count, 100)
     }
 }

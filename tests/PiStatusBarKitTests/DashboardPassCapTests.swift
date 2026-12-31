@@ -56,4 +56,64 @@ final class DashboardPassCapTests: XCTestCase {
         store.runPassNow()
         XCTAssertEqual(store.lastPassSnapshot.tokens.total, 110, "the last two arrive on the next pass")
     }
+
+    func testFilesThatCannotBeReadDoNotKeepNewOnesOut() throws {
+        try line.write(toFile: file(0), atomically: true, encoding: .utf8)
+        let store = DashboardStore(cachePath: base + "/cache.json", sessionRoot: root)
+        store.runPassNow()
+        for i in 1...9 {
+            try line.write(toFile: file(i), atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file(i))
+        }
+        try line.write(toFile: file(10), atomically: true, encoding: .utf8)
+        store.runPassNow()
+        store.runPassNow()
+        XCTAssertEqual(store.lastPassSnapshot.tokens.total, 20)
+    }
+
+    // A linked transcript has the link's own size; what costs too much or less than nothing is no cost.
+    func testALinkIsReadWholeAndACostIsAnAmount() throws {
+        let costs = ["1e308", "1e308", "-5", "0.25"].map { line.replacingOccurrences(of: "\"totalTokens\":10", with: "\"totalTokens\":10,\"cost\":{\"total\":\($0)}") }
+        try costs.joined().write(toFile: base + "/real", atomically: true, encoding: .utf8)
+        XCTAssertEqual(symlink(base + "/real", file(0)), 0)
+        let store = DashboardStore(cachePath: base + "/cache.json", sessionRoot: root)
+        store.runPassNow()
+        XCTAssertEqual(store.lastPassSnapshot.tokens.total, 40)
+        XCTAssertEqual(store.lastPassSnapshot.cost.total, 2_000_000.25)
+        store.saveNow()
+        XCTAssertNotNil(DashboardStore.loadCache(at: base + "/cache.json"), "a sum without end could not be saved")
+    }
+
+    // Every count and every drawing would wait for a name of a megabyte.
+    func testAVeryLongNameIsCut() throws {
+        let long = String(repeating: "x", count: 1_000_000)
+        let text = ["1", "2"].map { #"{"type":"message","timestamp":"2026-01-02T10:00:00Z","message":{"role":"assistant","model":"\#(long)\#($0)","content":[{"type":"toolCall","name":"\#(long)"}],"usage":{"totalTokens":10}}}"# + "\n" }.joined()
+        try text.write(toFile: file(0), atomically: true, encoding: .utf8)
+        let store = DashboardStore(cachePath: base + "/cache.json", sessionRoot: root)
+        store.setRange(.all)
+        store.runPassNow()
+        XCTAssertEqual(store.lastPassSnapshot.models.map(\.label), [String(repeating: "x", count: 500)])
+        XCTAssertEqual(store.lastPassSnapshot.models.map(\.tokens), [20])
+        XCTAssertEqual(store.lastPassSnapshot.tools.map(\.count), [2])
+    }
+
+    // Each line once took a copy of its whole day, so this many names took minutes.
+    func testThousandsOfNamesAreCountedInOneGo() throws {
+        let text = (0..<5000).map { #"{"type":"message","timestamp":"2026-01-02T10:00:00Z","message":{"role":"assistant","model":"m\#($0)","content":[{"type":"toolCall","name":"t\#($0)"}],"usage":{"totalTokens":10}}}"# + "\n" }.joined()
+        try text.write(toFile: file(0), atomically: true, encoding: .utf8)
+        let store = DashboardStore(cachePath: base + "/cache.json", sessionRoot: root), start = Date()
+        store.setRange(.all)
+        store.runPassNow()
+        XCTAssertEqual(store.lastPassSnapshot.tokens.total, 50_000)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 5)
+    }
+
+    func testALineWithoutAnEndIsLetGo() {
+        var splitter = LineSplitter(), lines: [Data] = []
+        for _ in 0..<17 { splitter.process(Data(count: 4 * 1024 * 1024)) { lines.append($0) } }
+        XCTAssertEqual(splitter.carry.count, 0)
+        splitter.process(Data("a\nb\nc".utf8)) { lines.append($0) }
+        XCTAssertEqual(lines, [Data("a".utf8), Data("b".utf8)])
+        XCTAssertEqual(splitter.carry, Data("c".utf8))
+    }
 }

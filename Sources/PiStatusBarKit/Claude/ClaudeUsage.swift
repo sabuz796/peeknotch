@@ -19,7 +19,7 @@ extension PlanLimits {
         return nil
     }
 
-    private static func date(_ text: String) -> Date? {
+    static func date(_ text: String) -> Date? {
         let f = ISO8601DateFormatter()
         if let d = f.date(from: text) { return d }
         f.formatOptions.insert(.withFractionalSeconds)
@@ -29,7 +29,7 @@ extension PlanLimits {
 
 // Asks the `claude` command for the limits now and then. It signs itself in, so
 // no login ever passes through this app, and a question costs none of the limit.
-// OpenCode is asked in the same rhythm (OpenCodeLimits).
+// OpenCode and Antigravity are asked in the same rhythm (OpenCodeLimits, AntigravityLimits).
 final class ClaudeUsage {
     private(set) var limits: [PlanLimit] = []
     private var askedAt = 0.0, answeredAt = 0.0

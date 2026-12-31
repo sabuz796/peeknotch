@@ -288,8 +288,6 @@ final class BotEngine {
         return true
     }
 
-    func blink(at now: Double) { blinkStart = now }
-
     func frame(at now: Double, reduceMotion: Bool) -> BotPose {
         var t = now - clipStart
         if t >= order[index].length {

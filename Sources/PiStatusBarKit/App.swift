@@ -49,7 +49,7 @@ public enum PiStatusBarApp {
 
 // The pid of an already running instance, if it is still alive.
 private func runningInstancePid() -> Int32? {
-    guard let data = try? Data(contentsOf: URL(fileURLWithPath: appPidPath)) else { return nil }
+    guard let data = smallFile(appPidPath) else { return nil }
     let text = String(decoding: data, as: UTF8.self)
     guard let pid = Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)),
           SessionRules.processAlive(pid) else { return nil }

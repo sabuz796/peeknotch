@@ -8,11 +8,7 @@ extension StatusController {
 
     func reloadOpenCode() {
         guard openCodeHasRun || sessions.values.contains(where: { $0.source.agent == .openCode }) else { return }
-        let off = unfollowed
-        let open = openCode.sessions(now: Date().timeIntervalSince1970).filter { !off.contains($0.source) }
-        let ids = Set(open.map(\.id))
-        for s in Array(sessions.values) where s.source.agent == .openCode && !ids.contains(s.id) { forget(s.id) }
-        for s in open { sessions[s.id] = s }
+        replaceSessions(of: .openCode, with: openCode.sessions(now: Date().timeIntervalSince1970))
     }
 
     func setUpOpenCodeLimits() {

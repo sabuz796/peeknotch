@@ -18,7 +18,12 @@ let codexDir = (NSHomeDirectory() as NSString).appendingPathComponent(".codex")
 // list of the sessions its CLI has open.
 let openCodeDir = (NSHomeDirectory() as NSString).appendingPathComponent(".local/share/opencode")
 let openCodeTabsPath = (NSHomeDirectory() as NSString).appendingPathComponent(".local/state/opencode/latest/tui/tabs.json")
-let dashboardCachePath = (stateRootDir as NSString).appendingPathComponent("dashboard-cache.json")
+// Antigravity's folder: the lists and logs of its sessions, read for numbers, names and times only.
+let antigravityDir = (NSHomeDirectory() as NSString).appendingPathComponent(".gemini")
+// The format's number is in the name: an older app cannot read a newer file, and would
+// write over it. Before there was a number, it had the old name.
+let dashboardCachePath = (stateRootDir as NSString).appendingPathComponent("dashboard-cache-\(DashboardCache.format).json")
+let oldDashboardCachePath = (stateRootDir as NSString).appendingPathComponent("dashboard-cache.json")
 // Drop point when a click-to-focus command fails: the extension re-detects
 // its pane ids immediately, because a failed focus usually means a stale id.
 let refreshPanePath = (stateRootDir as NSString).appendingPathComponent("refresh-pane")

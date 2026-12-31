@@ -28,7 +28,7 @@ final class ClaudeActivity {
     // The file is read again only when it has grown.
     private func read(_ session: String) -> Transcript? {
         guard let path = seen[session]?.path ?? find(session),
-              let size = (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? Int else {
+              let size = fileAttributes(path)?[.size] as? Int else {
             seen[session] = nil
             return nil
         }

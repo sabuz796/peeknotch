@@ -1,24 +1,29 @@
 import Foundation
 import Darwin
 
-// What the kernel says about the programs that run: Codex and OpenCode keep no
-// file with their process in it, so the app looks for them.
+// What the kernel says about the programs that run: Codex, OpenCode and Antigravity keep
+// no file with their process in it, so the app looks for them.
 enum Processes {
     static func all() -> [Int32] { pids(PROC_UID_ONLY, getuid()) } // this user's
     static func children(_ pid: Int32) -> [Int32] { pids(PROC_PPID_ONLY, UInt32(pid)) }
     static func hasTerminal(_ info: proc_bsdinfo) -> Bool { info.e_tdev != UInt32.max }
 
-    // The word after the program's name. The kernel hands out all arguments in one
-    // piece; only this one leaves here.
-    static func firstArgument(_ pid: Int32) -> String? {
+    // The word after the program's name, and whether it was started with one of these
+    // options ("p" is -p). The kernel hands out all arguments in one piece; nothing else
+    // of them leaves here.
+    static func firstArgument(_ pid: Int32) -> String? { arguments(pid).first }
+    static func hasOption(_ pid: Int32, _ names: Set<String>) -> Bool {
+        arguments(pid).contains { $0.hasPrefix("-") && names.contains(String($0.prefix { $0 != "=" }.drop { $0 == "-" })) }
+    }
+    private static func arguments(_ pid: Int32) -> [String] {
         var key = [CTL_KERN, KERN_PROCARGS2, pid], size = 0
-        guard sysctl(&key, 3, nil, &size, nil, 0) == 0, size > 4 else { return nil }
+        guard sysctl(&key, 3, nil, &size, nil, 0) == 0, size > 4 else { return [] }
         var bytes = [UInt8](repeating: 0, count: size)
-        guard sysctl(&key, 3, &bytes, &size, nil, 0) == 0, size > 4 else { return nil }
-        // How many there are, the program's path, zeros, and then each argument.
-        guard bytes[0] >= 2 || bytes[1] > 0 else { return nil }
-        let parts = bytes[4..<size].split(separator: 0, maxSplits: 3, omittingEmptySubsequences: true)
-        return parts.count > 2 ? String(decoding: parts[2], as: UTF8.self) : nil
+        guard sysctl(&key, 3, &bytes, &size, nil, 0) == 0, size > 4 else { return [] }
+        // How many there are, the program's path, zeros, each argument, and the environment.
+        let count = Int(bytes.withUnsafeBytes { $0.load(as: Int32.self) })
+        let words = bytes[4..<size].drop { $0 != 0 }.drop { $0 == 0 }.split(separator: 0, maxSplits: max(0, count), omittingEmptySubsequences: false)
+        return words.prefix(max(0, count)).dropFirst().map { String(decoding: $0, as: UTF8.self) }
     }
 
     private static func pids(_ kind: Int32, _ value: UInt32) -> [Int32] {
@@ -49,6 +54,13 @@ enum Processes {
         let size = Int32(MemoryLayout<proc_vnodepathinfo>.size)
         guard proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, size) == size else { return "" }
         return text(&info.pvi_cdir.vip_path)
+    }
+
+    // A folder as `openFiles` names it: many keep an agent's folder as a link to another.
+    static func real(_ folder: String) -> String {
+        guard let path = realpath(folder, nil) else { return folder }
+        defer { free(path) }
+        return String(cString: path)
     }
 
     static func openFiles(_ pid: Int32) -> [String] {

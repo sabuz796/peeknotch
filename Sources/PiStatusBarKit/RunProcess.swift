@@ -35,7 +35,8 @@ private final class PipeReader {
                 self?.ended.signal()
                 return
             }
-            self.lock.withLock { self.collected += part }
+            // The rest is read but not kept: at a gigabyte a second, a program that never stops printing would fill the memory.
+            self.lock.withLock { self.collected += part.prefix(64 * 1024 * 1024 - self.collected.count) }
         }
     }
 

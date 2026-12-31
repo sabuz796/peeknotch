@@ -10,5 +10,6 @@ final class CuePlayerTests: XCTestCase {
         // The sound assets themselves must exist, or the cues are silent no-ops.
         XCTAssertNotNil(NSSound(named: "Pop"), "NSSound(named: \"Pop\") resolves")
         XCTAssertNotNil(NSSound(named: "Tink"), "NSSound(named: \"Tink\") resolves")
+        XCTAssertNotNil(NSSound(named: "Hero"), "NSSound(named: \"Hero\") resolves")
     }
 }

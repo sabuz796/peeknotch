@@ -8,6 +8,7 @@ import Sparkle
 final class Updater: NSObject {
     private(set) var state = UpdateState() { didSet { if state != oldValue { changed() } } }
     var changed: () -> Void = {}
+    var logPath = logFilePath
 
     private var updater: SPUUpdater?
     private var answer: ((SPUUserUpdateChoice) -> Void)?
@@ -136,7 +137,7 @@ extension Updater: SPUUserDriver {
     }
 
     func showUpdaterError(_ error: any Error, acknowledgement: @escaping () -> Void) {
-        logEvent(level: "warn", source: "app", event: "update-failed", ["detail": String(describing: error)])
+        logEvent(level: "warn", source: "app", event: "update-failed", ["detail": String(describing: error)], to: logPath)
         installsWhenFound = false
         state = state.stage == .checking ? UpdateState(stage: .unreachable, isCardOpen: true) : with(.stopped)
         acknowledgement()

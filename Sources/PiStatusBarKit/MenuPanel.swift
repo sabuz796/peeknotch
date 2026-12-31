@@ -448,7 +448,7 @@ final class MenuPanelViewController: NSViewController {
         var installed: Set<SessionSource> = []
         var followed: Set<SessionSource> = []
         var limits: Set<Agent> = [] // whose show
-        var confetti = false
+        var confetti = false, confettiSound = false
         var canUpdate = false // this copy has the key that updates are checked with
         var checksDaily = false
         // nil on a Mac without a Touch Bar, and then its section is not offered.
@@ -679,8 +679,9 @@ final class MenuPanelViewController: NSViewController {
         }
         let heading: NSMenuItem
         if #available(macOS 14.0, *) { heading = .sectionHeader(title: "Show Limits For") } else { heading = item("Show Limits For", nil, enabled: false) }
-        let limits = [heading] + [.pi, .claude, .codex, .openCode].map(limit)
-            + [.separator(), toggle("Confetti at Reset", "confetti", s.confetti, enabled: !s.limits.isSubset(of: [.pi]))]
+        let hasConfetti = !s.limits.isSubset(of: [.pi])
+        let limits = [heading] + [.pi, .claude, .codex, .openCode, .antigravity].map(limit)
+            + [.separator(), toggle("Confetti at Reset", "confetti", s.confetti, enabled: hasConfetti)]
 
         var all = [sub("Bot", "face.smiling", bot),
                    sub("Sessions", "list.bullet", SessionSource.allCases.map(source)),
@@ -692,7 +693,8 @@ final class MenuPanelViewController: NSViewController {
                                                            toggle("Show Timer", "touchBarTimer", tb.showTimer, enabled: tb.on)]))
         }
         all += [sub("Sounds", "speaker.wave.2", [toggle("When Waiting", "permissionSound", s.permission),
-                                                 toggle("When Done", "doneSound", s.finish)]),
+                                                 toggle("When Done", "doneSound", s.finish),
+                                                 toggle("With Confetti", "confettiSound", s.confettiSound, enabled: hasConfetti && s.confetti)]),
                 .separator(),
                 icon("power", toggle("Open at Login", "openAtLogin", s.openAtLogin)),
                 sub("Help", "questionmark.circle", [item("Check for Updates…", #selector(toggleItem(_:)), tag: "checkForUpdates", enabled: s.canUpdate),
@@ -770,7 +772,7 @@ final class MenuPanelViewController: NSViewController {
         hint.preferredMaxLayoutWidth = 280
         hint.translatesAutoresizingMaskIntoConstraints = false
         let buttons = GuideButtons()
-        buttons.show(guide.isWelcome ? guide.buttons.filter { $0 != .quit } : []) // it is in the ⋯ menu, and five do not fit
+        buttons.show(guide.isWelcome ? guide.buttons.filter { $0 != .quit } : []) // it is in the ⋯ menu
         buttons.clicked = { [weak self] in self?.guideClicked($0) }
         buttons.translatesAutoresizingMaskIntoConstraints = false
         [mark, title, hint, buttons].forEach(holder.addSubview)
@@ -784,7 +786,7 @@ final class MenuPanelViewController: NSViewController {
             hint.widthAnchor.constraint(equalToConstant: 280),
             buttons.topAnchor.constraint(equalTo: hint.bottomAnchor, constant: guide.isWelcome ? 12 : 0),
             buttons.centerXAnchor.constraint(equalTo: holder.centerXAnchor),
-            buttons.heightAnchor.constraint(equalToConstant: guide.isWelcome ? 32 : 0),
+            buttons.heightAnchor.constraint(equalToConstant: guide.isWelcome ? 72 : 0),
             buttons.bottomAnchor.constraint(equalTo: holder.bottomAnchor, constant: -18),
         ])
         return holder
@@ -796,7 +798,7 @@ final class MenuPanelViewController: NSViewController {
         let line = SeparatorView()
         line.translatesAutoresizingMaskIntoConstraints = false
         let s = store.snapshot, cost = Format.cost(s.todayCost.total)
-        let left = panelLabel("Today " + Format.tokens(s.today.total) + " tokens",
+        let left = panelLabel(s.isCounting ? "Counting…" : "Today " + Format.tokens(s.today.total) + " tokens",
                               font: .monospacedDigitSystemFont(ofSize: 12, weight: .regular),
                               color: .secondaryLabelColor)
         let right = panelLabel(s.todayCost.total <= 0 ? "" : s.agents.count == 1 ? cost : s.costOwner + " " + cost,

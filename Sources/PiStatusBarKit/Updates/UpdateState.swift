@@ -65,7 +65,7 @@ struct UpdateState: Equatable {
     // feed, so they are only ever shown as text.
     static func news(from notes: String?) -> [String] {
         (notes ?? "").components(separatedBy: .newlines).filter { $0.hasPrefix("- ") }.prefix(3).map { line in
-            let plain = NotchView.styled(String(line.dropFirst(2))).string
+            let plain = NotchView.styled(oneLine(String(line.dropFirst(2)))).string
             let first = plain.components(separatedBy: ". ")[0]
             guard first.count > 52 else { return "• " + (first.hasSuffix(".") ? String(first.dropLast()) : first) }
             let words = first.prefix(51).split(separator: " ")

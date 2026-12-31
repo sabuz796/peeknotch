@@ -5,7 +5,7 @@ import Cocoa
 // uses the same card.
 struct Guide: Equatable {
     enum Button: String {
-        case getPi = "Pi", getClaude = "Claude", getCodex = "Codex", getOpenCode = "OpenCode" // five have to fit in one row
+        case getPi = "Pi", getClaude = "Claude", getCodex = "Codex", getOpenCode = "OpenCode", getAntigravity = "Antigravity"
         case quit = "Quit", login = "Open at Login", ok = "OK"
         case update = "Update", install = "Install and Relaunch", relaunch = "Relaunch", later = "Later", cancel = "Cancel", retry = "Try Again"
     }
@@ -18,8 +18,8 @@ struct Guide: Equatable {
 extension Guide {
     init(followed: Set<SessionSource>) {
         guard !followed.isEmpty else {
-            self.init(title: "Welcome to PeekNotch", text: "I show your Pi, Claude Code, Codex and OpenCode sessions up here. Get one of them to begin:",
-                      buttons: [.getPi, .getClaude, .getCodex, .getOpenCode, .quit])
+            self.init(title: "Welcome to PeekNotch", text: "I show your Pi, Claude Code, Codex, OpenCode and Antigravity sessions up here. Get one of them to begin:",
+                      buttons: [.getPi, .getClaude, .getCodex, .getOpenCode, .getAntigravity, .quit])
             return
         }
         let what: String
@@ -31,9 +31,12 @@ extension Guide {
         case [.codexApp]: what = "Start a task in the Codex app"
         case [.openCodeCLI]: what = "Start OpenCode in your terminal"
         case [.openCodeApp]: what = "Start a session in the OpenCode app"
+        case [.antigravityCLI]: what = "Start Antigravity in your terminal"
+        case [.antigravityApp]: what = "Start a conversation in the Antigravity app"
         default:
-            let names = SessionSource.allCases.filter(followed.contains).map { $0.isApp ? "the \($0.agent.label) app" : $0.title }
-            what = "Start " + names.dropLast().joined(separator: ", ") + " or " + names[names.count - 1]
+            // Each agent once, also with both its CLI and its app.
+            let names = [Agent.pi, .claude, .codex, .openCode, .antigravity].filter { followed.map(\.agent).contains($0) }.map(\.label)
+            what = "Open " + names.dropLast().joined(separator: ", ") + (names.count > 1 ? " or " : "") + names[names.count - 1]
         }
         // Pi starts this app by itself, the others do not.
         self.init(title: "Ready", text: what + " and I’ll appear.", buttons: followed == [.pi] ? [.ok] : [.login, .ok], stays: false)
@@ -46,17 +49,19 @@ final class GuideButtons: NSStackView {
     // The same buttons stay in place: new ones between mouse down and up would
     // lose the click.
     func show(_ choices: [Guide.Button]) {
-        guard choices.map(\.rawValue) != arrangedSubviews.compactMap({ ($0 as? NotchButton)?.label }) else { return }
-        spacing = 8
+        guard choices.map(\.rawValue) != buttons.map(\.label) else { return }
+        (orientation, alignment, spacing) = (.vertical, .leading, 8)
         arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for choice in choices {
+        for (n, choice) in choices.enumerated() {
+            if n % 4 == 0 { addArrangedSubview(NSStackView()) } // more do not fit in one row
             let grey = [.quit, .later, .cancel].contains(choice) || (choice == .ok && choices.count > 1)
             let b = NotchButton(choice.rawValue, fill: grey ? NSColor(white: 0.2, alpha: 1) : .white, text: grey ? .white : .black)
             b.target = self
             b.action = #selector(click(_:))
-            addArrangedSubview(b)
+            (arrangedSubviews.last as? NSStackView)?.addArrangedSubview(b)
         }
     }
+    var buttons: [NotchButton] { arrangedSubviews.flatMap(\.subviews).compactMap { $0 as? NotchButton } }
     @objc private func click(_ sender: NotchButton) { Guide.Button(rawValue: sender.label).map(clicked) }
 }
 
@@ -66,16 +71,18 @@ extension StatusController {
     static func findInstalled(home: String = NSHomeDirectory(), folders: [String]? = nil,
                               claudeApp: Bool = NSWorkspace.shared.urlForApplication(withBundleIdentifier: claudeAppID) != nil,
                               codexApp: Bool = NSWorkspace.shared.urlForApplication(withBundleIdentifier: codexAppID) != nil,
-                              openCodeApp: Bool = NSWorkspace.shared.urlForApplication(withBundleIdentifier: openCodeAppID) != nil) -> Set<SessionSource> {
+                              openCodeApp: Bool = NSWorkspace.shared.urlForApplication(withBundleIdentifier: openCodeAppID) != nil,
+                              antigravityApp: Bool = NSWorkspace.shared.urlForApplication(withBundleIdentifier: antigravityAppID) != nil) -> Set<SessionSource> {
         let files = FileManager.default, folders = folders ?? ClaudeUsage.folders(home: home)
         func has(_ program: String) -> Bool { folders.contains { files.isExecutableFile(atPath: $0 + "/" + program) } }
         var found: Set<SessionSource> = Set((claudeApp ? [.claudeApp] : []) + (codexApp ? [.codexApp] : [])
-                                       + (openCodeApp ? [.openCodeApp] : []))
+                                       + (openCodeApp ? [.openCodeApp] : []) + (antigravityApp ? [.antigravityApp] : []))
         if has("pi") || files.fileExists(atPath: home + "/.pi/agent/sessions") { found.insert(.pi) }
         if has("claude") || (!claudeApp && files.fileExists(atPath: home + "/.claude/sessions")) { found.insert(.claudeCLI) }
         if has("codex") || (!codexApp && files.fileExists(atPath: home + "/.codex/sessions")) { found.insert(.codexCLI) }
         if has("opencode") || files.isExecutableFile(atPath: home + "/.opencode/bin/opencode")
             || (!openCodeApp && files.fileExists(atPath: home + "/.local/share/opencode/opencode.db")) { found.insert(.openCodeCLI) }
+        if has("agy") || files.fileExists(atPath: home + "/.gemini/antigravity-cli") { found.insert(.antigravityCLI) }
         return found
     }
 
@@ -120,6 +127,7 @@ extension StatusController {
         case .getClaude: open("https://claude.com/product/claude-code")
         case .getCodex: open("https://openai.com/codex/")
         case .getOpenCode: open("https://opencode.ai")
+        case .getAntigravity: open("https://antigravity.google")
         case .quit: quit()
         case .login: if !opensAtLogin { toggleOpenAtLogin() }
         default: updates.click(button)

@@ -6,12 +6,13 @@ import Foundation
 // reported previous state, and the clock; they keep their own transitions and
 // their own side effects (playing sounds, deleting reaped files, drawing).
 
-// Two moments are worth interrupting for: the agent asking permission, and a
-// turn finishing: the decision table lives here with the rest of the meaning.
+// Two moments of a session are worth interrupting for: the agent asking permission,
+// and a turn finishing: the decision table lives here with the rest of the meaning.
 // The player that makes noise stays in Sounds.swift.
 enum Cue {
     case permission
     case done
+    case confetti // a limit started over; no session's
 }
 
 struct Reading {
@@ -54,7 +55,8 @@ enum SessionReading {
     static func effectiveState(state: String, ts: Double, now: Double) -> String {
         if state == "thinking" || state == "tool" || state == "permission" {
             let cap: Double = state == "permission" ? permissionStaleCap : workingStaleCap
-            if now - ts > cap { return "idle" }
+            // Either way: a clock that was set back must not keep it for ever.
+            if abs(now - ts) > cap { return "idle" }
             return state
         }
         return state == "done" ? "idle" : state
@@ -181,11 +183,11 @@ enum SessionReading {
         }
     }
 
-    // "3m 24s" (or just "24s"): the shared clock format for the status bar
+    // "3m 24s", "24s" or "2h 5m": the shared clock format for the status bar
     // timer, the tooltip, and the panel's session rows.
     static func elapsed(_ secs: Int) -> String {
         let m = secs / 60, s = secs % 60
-        return m > 0 ? "\(m)m \(s)s" : "\(s)s"
+        return m >= 60 ? "\(m / 60)h \(m % 60)m" : m > 0 ? "\(m)m \(s)s" : "\(s)s"
     }
 
     // How long a session has rested, in its largest unit: "28m", "2h", "3d".

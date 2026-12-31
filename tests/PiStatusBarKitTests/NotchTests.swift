@@ -178,9 +178,9 @@ final class NotchTests: XCTestCase {
 
     func testAFinishedCardNamesWhereToGoBack() throws {
         func label(_ o: [String: Any]) -> String? { NotchRules.finished(Session(json: o, id: "s"), now: 1000).terminal }
-        XCTAssertEqual(label(["term_program": "Apple_Terminal"]), "Terminal")
-        XCTAssertEqual(label(["term_program": "ghostty"]), "Terminal")
-        for app in ["cmux", "tmux", "Rex"] { XCTAssertEqual(label(["terminalApp": app, "terminalWindowId": "1"]), "Terminal") }
+        XCTAssertEqual(label(["term_program": "Apple_Terminal"]), "Pi")
+        XCTAssertEqual(label(["term_program": "ghostty"]), "Pi")
+        for app in ["cmux", "tmux", "Rex"] { XCTAssertEqual(label(["terminalApp": app, "terminalWindowId": "1"]), "Pi") }
         XCTAssertNil(label([:]), "nowhere to go: no button")
         for entry in ["cli", "claude-desktop"] {
             let s = try XCTUnwrap(Session(claude: ["entrypoint": entry, "status": "idle", "promptedAt": 900_000, "statusUpdatedAt": 1_000_000, "name": "Dark mode"], id: "1"))
@@ -202,7 +202,7 @@ final class NotchTests: XCTestCase {
         bar.finish(done("a"))
         for _ in 1...2 { // a tick leaves it open
             XCTAssertTrue(bar.isOpen)
-            XCTAssertEqual([v.name.stringValue, v.status.stringValue, v.message.stringValue, v.open.label], ["a", "● Finished", "All set", "Open Terminal"])
+            XCTAssertEqual([v.name.stringValue, v.status.stringValue, v.message.stringValue, v.open.label], ["a", "● Finished", "All set", "Open Pi"])
             XCTAssertEqual([v.session.isHidden, v.list.isHidden, v.back.isHidden], [false, true, true], "only this session")
             bar.update(rows: rows, asks: [])
         }
@@ -471,6 +471,10 @@ final class NotchTests: XCTestCase {
         bar.update(rows: [], asks: [long])
         XCTAssertLessThan(bar.view.openHeight, 300)
         XCTAssertGreaterThan(bar.view.openHeight, 200)
+        // Empty lines must not push what comes after them out of reach.
+        bar.update(rows: [], asks: [.init(id: "b", session: "s", command: "ls" + String(repeating: "\n", count: 9999) + "rm -rf ~")])
+        func field(_ v: NSView) -> NSTextField? { (v as? NSTextField).flatMap { $0.stringValue.hasSuffix("rm -rf ~") ? $0 : nil } ?? v.subviews.lazy.compactMap(field).first }
+        XCTAssertEqual(field(bar.view)?.frame.height ?? 0, 160_000, accuracy: 100)
     }
 
     func testALongListScrollsAndLeavesTheLimitsOnScreen() {

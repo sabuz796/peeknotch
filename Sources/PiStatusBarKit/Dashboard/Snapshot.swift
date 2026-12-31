@@ -25,12 +25,12 @@ func buildSnapshot(_ contributions: [FileContribution], range: StatsRange,
     snapshot.agents = agents
     snapshot.shown = shown.flatMap { agents.contains($0) ? $0 : nil }
 
-    let cutoff = cutoffDay(for: range, now: now)
+    let cutoff = cutoffDay(for: range, now: now), today = DayKey.key(now)
     // An empty key holds rows with no usable timestamp, so a bounded range drops
     // them by construction rather than guessing a day for them.
     func included(_ day: String) -> Bool {
         guard let cutoff = cutoff else { return true }
-        return !day.isEmpty && day >= cutoff
+        return isDay(day) && day >= cutoff && day <= today
     }
 
     var models: [String: Accumulator] = [:]
@@ -40,7 +40,6 @@ func buildSnapshot(_ contributions: [FileContribution], range: StatsRange,
     var languages: [String: Accumulator] = [:]
     var days: [String: Accumulator] = [:]
     var hours: [Int: Accumulator] = [:]
-    let today = DayKey.key(now)
     var sessions = 0
 
     for contribution in contributions where agents.contains(contribution.agent) {
@@ -154,6 +153,9 @@ func buildSnapshot(_ contributions: [FileContribution], range: StatsRange,
     return snapshot
 }
 
+// Days are compared as text, where "20161-01-01" comes before 2026.
+private func isDay(_ key: String) -> Bool { key.utf8.count == 10 }
+
 // Ascending, gaps filled with zero. A bounded range shows the whole window, so
 // the chart keeps one row per day even when a day was idle. A stamp past today
 // is not drawn: one bad future timestamp must not stretch the series.
@@ -163,7 +165,7 @@ private func series(_ days: [String: Accumulator], cutoff: String?, now: Date) -
     // one must not stretch the chart to tens of thousands of empty rows.
     let floorDate = Calendar.current.date(byAdding: .year, value: -10, to: now) ?? now
     let floor = DayKey.key(floorDate)
-    let keys = days.keys.filter { !$0.isEmpty && $0 >= floor && $0 <= today }.sorted()
+    let keys = days.keys.filter { isDay($0) && $0 >= floor && $0 <= today }.sorted()
     let firstKey: String
     let lastKey: String
     if let cutoff = cutoff {
@@ -174,12 +176,9 @@ private func series(_ days: [String: Accumulator], cutoff: String?, now: Date) -
         firstKey = first
         lastKey = last
     }
-    guard let start = DayKey.date(firstKey),
-          let end = DayKey.date(lastKey) else { return [] }
+    guard var cursor = DayKey.date(firstKey) else { return [] }
     var result: [DayUsage] = []
-    var cursor = start
-    while cursor <= end {
-        let key = DayKey.key(cursor)
+    while case let key = DayKey.key(cursor), key <= lastKey {
         let entry = days[key] ?? Accumulator()
         result.append(DayUsage(day: key, tokens: entry.tokens, cost: entry.cost, parts: entry.parts))
         guard let next = Calendar.current.date(byAdding: .day, value: 1, to: cursor) else { break }

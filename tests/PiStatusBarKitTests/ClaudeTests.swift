@@ -283,6 +283,17 @@ final class ClaudeTests: XCTestCase {
         XCTAssertNil(PlanLimits.backAt(full, now: now + 61))
     }
 
+    // The words are only written again when they can have changed.
+    func testALimitsRowFollowsAcrossTicks() {
+        let view = LimitsView(), row = view.rows[0]
+        func tick(_ percent: Double?, _ at: Double) -> String {
+            view.show(percent.map { [PlanLimit(kind: .session, percent: $0, resetsAt: now + 60)] } ?? [], now: at)
+            return row.isHidden ? "hidden" : row.percent.stringValue + " " + (row.reset.stringValue == "Resetting…" ? "resetting" : "resets")
+        }
+        XCTAssertEqual([tick(nil, now), tick(40, now), tick(40, now + 0.4), tick(41, now + 0.8), tick(41, now + 70.4), tick(nil, now + 70.8), tick(41, now + 71.2)],
+                       ["hidden", "40% resets", "40% resets", "41% resets", "41% resetting", "hidden", "41% resetting"])
+    }
+
     func testAResetIsToldOnceAndTheLastAnswerIsKept() {
         let usage = ClaudeUsage()
         var asked = 0, told: [[PlanLimit.Kind]] = [], reply: Data?
@@ -385,7 +396,7 @@ final class ClaudeTests: XCTestCase {
         bar.limits = [PlanLimit(kind: .session, percent: 11, resetsAt: soon)]
         bar.update(rows: [], asks: [])
         XCTAssertFalse(bar.view.limits.isHidden)
-        XCTAssertEqual(bar.view.limits.rows.map(\.isHidden), [false, true, true, true, true, true, true, true])
+        XCTAssertEqual(bar.view.limits.rows.map(\.isHidden), [false, true, true, true, true, true, true, true, true])
         XCTAssertEqual(bar.view.limits.rows[0].percent.stringValue, "11%")
         XCTAssertEqual(bar.view.count.stringValue, "")
         bar.limits = [PlanLimit(kind: .session, percent: 100, resetsAt: soon)]

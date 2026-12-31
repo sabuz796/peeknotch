@@ -186,7 +186,7 @@ function textOf(message: unknown, role: string): string {
 // The start of Pi's reply on one line, "" for anything else. Marks that only
 // make sense at the start of a line go; `code` and **bold** stay for the app.
 export function replyStart(message: unknown): string {
-	return oneLine(textOf(message, "assistant").replace(/^\s*(```.*|#+\s|[-*]\s)/gm, ""), 300);
+	return oneLine(textOf(message, "assistant").replace(/^[ \t]*(```.*|#+\s|[-*]\s)/gm, ""), 300);
 }
 
 // ~/a or /a/b/c and longer, spaces escaped as terminals drop them. /api/users
@@ -206,9 +206,15 @@ function statePath(id: string): string {
 	return path.join(STATE_DIR, id + ".json");
 }
 
+// Throws for a pipe too: reading one waits for ever, and Pi with it.
+function readJson(file: string): any {
+	if (!fs.statSync(file).isFile()) throw new Error("not a file");
+	return JSON.parse(fs.readFileSync(file, "utf8"));
+}
+
 function readPrev(id: string): Partial<StatusFile> {
 	try {
-		return JSON.parse(fs.readFileSync(statePath(id), "utf8"));
+		return readJson(statePath(id)) ?? {}; // "null" is JSON too
 	} catch {
 		return {};
 	}
@@ -248,6 +254,9 @@ function pidAlive(pid: number): boolean {
 let appCacheAt = 0;
 let appCacheVal = false;
 
+// Far longer than ps, tmux or cmux ever need.
+const PROBE_TIMEOUT_MS = 5000;
+
 // The PID file is the source of truth: the Swift app writes its PID on
 // startup and removes it on exit. A pgrep by bundle id cannot work here,
 // because the running process command line is the app binary path
@@ -258,11 +267,10 @@ let appCacheVal = false;
 function appRunning(): boolean {
 	if (Date.now() - appCacheAt < 5000) return appCacheVal;
 	let result = false;
-	const pidFile = path.join(DIR, "app.pid");
 	try {
-		const pid = parseInt(fs.readFileSync(pidFile, "utf8"), 10);
+		const pid = readJson(path.join(DIR, "app.pid"));
 		if (pid && pidAlive(pid)) {
-			const comm = execFileSync("ps", ["-o", "comm=", "-p", String(pid)], { encoding: "utf8" });
+			const comm = execFileSync("ps", ["-o", "comm=", "-p", String(pid)], { encoding: "utf8", timeout: PROBE_TIMEOUT_MS });
 			result = comm.includes("PiStatusBar");
 		}
 	} catch {}
@@ -294,22 +302,15 @@ function sweepStale(): void {
 	for (const f of files) {
 		const full = path.join(STATE_DIR, f);
 		const sid = f.slice(0, -5); // remove .json
-		let stat: fs.Stats;
-		try {
-			stat = fs.statSync(full);
-		} catch {
-			continue; // file vanished
-		}
-		if (!stat.isFile()) continue;
 		let o: any;
 		try {
-			o = JSON.parse(fs.readFileSync(full, "utf8"));
+			o = readJson(full);
 		} catch {
 			// Could be a file being written; never delete on a parse failure
 			log("warn", "unreadable-state-file", { file: f });
 			continue;
 		}
-		if (!pidAlive(o.pid)) {
+		if (!pidAlive(o?.pid)) {
 			// Delete file and clean up maps
 			lastCtx.delete(sid);
 			lastGood.delete(sid);
@@ -435,10 +436,11 @@ let lastPaneCheck = 0;
 // Detection is async (execFile): a slow or hung ps/tmux must not block the Pi
 // process it runs inside, both at startup and on the 3 s pane tick.
 // execOut resolves nil on any error (binary missing, nonzero exit), an empty
-// string for a command that ran and produced nothing.
-function execOut(cmd: string, args: string[]): Promise<string | null> {
+// string for a command that ran and produced nothing. One that hangs is ended:
+// the pane tick would leave another behind every time.
+export function execOut(cmd: string, args: string[], timeout = PROBE_TIMEOUT_MS): Promise<string | null> {
 	return new Promise((resolve) => {
-		execFile(cmd, args, { encoding: "utf8" }, (err, stdout) => resolve(err ? null : String(stdout)));
+		execFile(cmd, args, { encoding: "utf8", timeout, killSignal: "SIGKILL" }, (err, stdout) => resolve(err ? null : String(stdout)));
 	});
 }
 
@@ -511,7 +513,7 @@ function paneTick(): void {
 	// pid inside that session's own state file), unless the session is gone
 	// or the marker is too old to be worth waiting for.
 	let raw: any = null;
-	try { raw = JSON.parse(fs.readFileSync(REFRESH_MARKER, "utf8")); } catch {}
+	try { raw = readJson(REFRESH_MARKER); } catch {}
 	if (raw) {
 		const sid = typeof raw.sessionId === "string" ? safeId(raw.sessionId) : "";
 		let ours = sid === "";
@@ -545,15 +547,22 @@ function startPaneTimer(): void {
 // on the text, so it is a safety net against accidents, not a sandbox.
 // `--rm` is not rm, and sudo counts only where a command can start: at the
 // start, after a separator or an opening quote, or behind a word that runs one.
-const RISKY = [
-	/(?<![-\w])rm\b[^;&|\n]*\s(-[a-z]*r[a-z]*|--recursive)\b/i,
-	/(?:^|[;&|\n(){`"'!]|\b(?:if|then|elif|else|do|while|until)\s|\b(?:xargs|env|exec|command|time|timeout|nice|nohup|ssh|eval|watch|parallel|caffeinate|setsid|stdbuf)\b[^;&|\n]*\s)\s*(?:\w+=\S*\s+)*(?:\/\S*\/|\\)?sudo\s+\S/i,
-	/\b(chmod|chown)\b[^;&|\n]*777/i,
-];
+// Each command is looked at from its first such word on, and only once: a search
+// from every word would hold up Pi for minutes on a very long one.
+function after(command: string, word: RegExp): string {
+	const at = command.search(word);
+	return at < 0 ? "" : command.slice(at);
+}
 
-export function isRisky(command: string): boolean {
-	const joined = command.replace(/\\\n/g, " "); // a line continued with a backslash is one command
-	return RISKY.some((p) => p.test(joined));
+export function isRisky(text: string): boolean {
+	// A line continued with a backslash is one command, and so is one with a ";" that a backslash made plain.
+	const joined = text.replace(/\\([^])/g, (pair, c) => (c === "\n" ? " " : ";&|".includes(c) ? "_" : pair));
+	// 1024 is the longest path macOS takes.
+	return joined.split(/[;&|\n]/).some((c) =>
+		/\s(?:-(?=[a-z]*r)[a-z]+|--recursive)\b/i.test(after(c, /(?<![-\w])rm\b/i))
+		|| /777/.test(after(c, /\b(?:chmod|chown)\b/i))
+		|| /(?<=(?:^|[(){`"'!]|\b(?:if|then|elif|else|do|while|until)\s)\s*(?:\w+=\S*\s+)*(?:\/\S{0,1024}\/|\\)?)sudo\s+\S/i.test(c)
+		|| /\s(?:\/\S*\/|\\)?sudo\s+\S/i.test(after(c, /\b(?:xargs|env|exec|command|time|timeout|nice|nohup|ssh|eval|watch|parallel|caffeinate|setsid|stdbuf)\b/i)));
 }
 
 // The command as text you can trust: characters that hide or reorder what is on
@@ -571,11 +580,12 @@ function takeAnswer(id: string): boolean | undefined {
 	const file = path.join(ANSWER_DIR, id + ".json");
 	let decision: unknown;
 	try {
-		decision = JSON.parse(fs.readFileSync(file, "utf8"))?.decision;
+		decision = readJson(file)?.decision;
 	} catch {
 		return undefined;
 	}
-	fs.rmSync(file, { force: true });
+	// This runs in a timer, where an error would end Pi. sweepAnswers gets it later.
+	try { fs.rmSync(file, { force: true }); } catch {}
 	return decision === "allow" ? true : decision === "deny" ? false : undefined;
 }
 
@@ -717,7 +727,7 @@ export default function (pi: ExtensionAPI) {
 		try {
 			if (event.parentToolCallId) return;
 			const name = event.toolName || "";
-			writeState(ctx, pi, "tool", TOOL_LABELS[name] || (name ? `Using ${name}` : "Using tool"));
+			writeState(ctx, pi, "tool", Object.hasOwn(TOOL_LABELS, name) ? TOOL_LABELS[name] : name ? `Using ${name}` : "Using tool");
 		} catch {}
 	});
 

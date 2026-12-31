@@ -21,6 +21,28 @@ func saneSeconds(_ value: Any?) -> Double {
     return d
 }
 
+// One line, and no longer than a row could ever show. Counted in scalars: a
+// single character can carry any number of marks.
+func oneLine(_ value: Any?) -> String {
+    String(String.UnicodeScalarView((value as? String ?? "").unicodeScalars.prefix(500))).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+}
+
+// What a file is, also behind a link. nil for a folder, and for a pipe or a
+// device: reading one of those can wait or go on for ever.
+func fileAttributes(_ path: String) -> [FileAttributeKey: Any]? {
+    var found = try? FileManager.default.attributesOfItem(atPath: path)
+    if found?[.type] as? FileAttributeType == .typeSymbolicLink {
+        found = try? FileManager.default.attributesOfItem(atPath: (path as NSString).resolvingSymlinksInPath)
+    }
+    return found?[.type] as? FileAttributeType == .typeRegular ? found : nil
+}
+
+// For the files that are read whole on a tick. No real one is near this size.
+func smallFile(_ path: String) -> Data? {
+    guard let size = fileAttributes(path)?[.size] as? Int, size <= 64 * 1024 * 1024 else { return nil }
+    return FileManager.default.contents(atPath: path)
+}
+
 private func sanePid(_ value: Any?) -> Int32? {
     guard let n = value as? NSNumber, String(cString: n.objCType) != "c" else { return nil }
     let d = n.doubleValue
@@ -71,12 +93,12 @@ struct Session {
     init(json o: [String: Any], id: String) {
         self.id = id
         self.state = o["state"] as? String ?? "idle"
-        self.label = o["label"] as? String ?? ""
-        self.project = o["project"] as? String ?? ""
+        self.label = oneLine(o["label"])
+        self.project = oneLine(o["project"])
         self.cwd = o["cwd"] as? String ?? ""
-        self.sessionName = o["sessionName"] as? String ?? ""
-        self.firstMessage = o["firstMessage"] as? String ?? ""
-        self.lastMessage = o["lastMessage"] as? String ?? ""
+        self.sessionName = oneLine(o["sessionName"])
+        self.firstMessage = oneLine(o["firstMessage"])
+        self.lastMessage = oneLine(o["lastMessage"])
         self.termProgram = o["term_program"] as? String ?? ""
         self.terminalApp = o["terminalApp"] as? String ?? ""
         self.terminalWindowId = o["terminalWindowId"] as? String ?? ""
@@ -141,11 +163,42 @@ let rexCLI = NSHomeDirectory() + "/Library/Application Support/com.superlogical.
 // Asks Rex for the session that holds a pane, or nil for anything but a full
 // block id: the value comes from a state file and must never read as an option.
 func rexInspectCommand(_ pane: String) -> [String]? {
-    guard pane.range(of: "^block:[0-9a-f-]+$", options: .regularExpression) != nil else { return nil }
+    guard pane.range(of: "^block:[0-9a-f-]+\\z", options: .regularExpression) != nil else { return nil }
     return [rexCLI, "session", "inspect", pane, "--autostart=false", "--json"]
 }
 
-// Shows a pane's tab in the Rex window, from what the command above printed.
+// Rex runs its terminals itself, so a process in one has no app above it, only this.
+func isRexServer(_ path: String) -> Bool { path.hasSuffix("/Rex Server.app/Contents/MacOS/rex") }
+
+// For a session that does not say which pane it is in: every pane, one id per line,
+// and then what runs in one. Rex answers with names and process ids, never arguments.
+let rexPanesCommand = [rexCLI, "block", "ls", "-A", "-q", "--short=false", "--autostart=false"]
+func rexProcessCommand(_ pane: String) -> [String]? {
+    rexInspectCommand(pane) == nil ? nil : [rexCLI, "block", "call", "-b", pane, "process", "--autostart=false"]
+}
+// Whether the program Rex started there is one of these.
+func rexPane(_ running: String, holds inside: ArraySlice<Int32>) -> Bool {
+    struct Reply: Decodable {
+        struct Program: Decodable { let pid: Int32 }
+        let child: Program?
+    }
+    guard let child = (try? JSONDecoder().decode(Reply.self, from: Data(running.utf8)))?.child else { return false }
+    return inside.contains(child.pid)
+}
+// A process and those above it as far as Rex's server, or nil when it is not in Rex.
+func insideRex(_ ancestors: [Int32], path: (Int32) -> String? = Processes.path) -> ArraySlice<Int32>? {
+    ancestors.firstIndex { path($0).map(isRexServer) == true }.map { ancestors[..<$0] }
+}
+// The pane they run in; `run` asks Rex. A Rex that hangs is not asked about every tab.
+func rexPane(holding inside: ArraySlice<Int32>, run: ([String]) -> String) -> String? {
+    let end = Date() + 2
+    for pane in run(rexPanesCommand).split(separator: "\n").map(String.init) where Date() < end {
+        if let command = rexProcessCommand(pane), rexPane(run(command), holds: inside) { return pane }
+    }
+    return nil
+}
+
+// Shows a pane's tab in the Rex window, from what `rexInspectCommand` printed.
 // `rex focus` is not enough: it moves the server's idea of the active tab, which
 // the window does not follow. Rex allows this one only with Remote Control on.
 func rexShowCommand(_ pane: String, inspected: String) -> [String]? {
@@ -201,7 +254,7 @@ enum SessionRules {
     // In the notch bar an idle bot only hides, so the mouse can still find it.
     // The menu bar has nothing to find: there the app quits, and the extension
     // relaunches it on the next run or prompt. Nothing relaunches it for Claude
-    // Code, Codex or OpenCode, so while it follows one of them it stays and only hides.
+    // Code, Codex, OpenCode or Antigravity, so while it follows one of them it stays and only hides.
     enum Presence { case show, hide, quit }
     static func presence(open: Bool, idle: Bool, inNotch: Bool, followsOthers: Bool) -> Presence {
         if !open && !followsOthers { return .quit }
@@ -230,7 +283,7 @@ enum SessionRules {
             if let start = processStart, ts > 0, start <= now, start > ts + pidStartTolerance { return true }
             return false
         }
-        return SessionReading.effectiveState(state: state, ts: ts, now: now) == "idle" && now - ts > idleReapAfter
+        return SessionReading.effectiveState(state: state, ts: ts, now: now) == "idle" && abs(now - ts) > idleReapAfter
     }
 
     // A file about to be retired announces nothing: the deletion is the event,
@@ -278,11 +331,13 @@ enum SessionRules {
     // MARK: files
 
     // The state files the extension wrote.
-    static func stateFileNames(stateDir: String) -> [String] {
+    private static var missing: Set<String> = [] // said once, until it is back: this is asked on every tick
+    static func stateFileNames(stateDir: String, logPath: String = logFilePath) -> [String] {
         guard let files = try? FileManager.default.contentsOfDirectory(atPath: stateDir) else {
-            logEvent(level: "warn", source: "app", event: "state-dir-unreadable")
+            if missing.insert(stateDir).inserted { logEvent(level: "warn", source: "app", event: "state-dir-unreadable", to: logPath) }
             return []
         }
+        missing.remove(stateDir)
         return files.filter { $0.hasSuffix(".json") }
     }
 
@@ -290,22 +345,20 @@ enum SessionRules {
     // again; ids whose file vanished come back in `removed`.
     static func loadSessions(stateDir: String, mtimes: inout [String: Date],
                              parse: ([String: Any], String) -> Session? = { Session(json: $0, id: $1) }) -> (sessions: [String: Session], removed: [String]) {
-        let fm = FileManager.default
         let files = stateFileNames(stateDir: stateDir)
         let present = Set(files)
         var removed: [String] = []
         for key in Array(mtimes.keys) where !present.contains(key) {
             mtimes[key] = nil
-            removed.append((key as NSString).deletingPathExtension)
+            removed.append(String(key.dropLast(5)))
         }
         var loaded: [String: Session] = [:]
         for f in files {
             let full = (stateDir as NSString).appendingPathComponent(f)
-            guard let attrs = try? fm.attributesOfItem(atPath: full),
-                  let m = attrs[.modificationDate] as? Date else { continue }
+            guard let m = fileAttributes(full)?[.modificationDate] as? Date else { continue }
             if mtimes[f] == m { continue }
             mtimes[f] = m
-            guard let data = fm.contents(atPath: full) else {
+            guard let data = smallFile(full) else {
                 logEvent(level: "warn", source: "app", event: "state-file-unreadable", ["file": f])
                 continue
             }
@@ -313,7 +366,7 @@ enum SessionRules {
                 logEvent(level: "warn", source: "app", event: "state-file-unparsed", ["file": f])
                 continue
             }
-            let id = (f as NSString).deletingPathExtension
+            let id = String(f.dropLast(5)) // the name ".json" has no extension
             if let s = parse(o, id) { loaded[s.id] = s }
         }
         return (loaded, removed)

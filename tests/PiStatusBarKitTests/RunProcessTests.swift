@@ -17,6 +17,10 @@ final class RunProcessTests: XCTestCase {
         XCTAssertEqual(r?.err.count, 200_000)
     }
 
+    func testOutputWithoutAnEndDoesNotFillTheMemory() {
+        XCTAssertEqual(runProcess(sh("head -c 70000000 /dev/zero"), timeout: 30)?.out.count, 67_108_864)
+    }
+
     func testAProgramThatIgnoresTheStopIsKilled() {
         let p = sh("trap '' TERM; while :; do sleep 0.1; done"), start = Date()
         XCTAssertNil(runProcess(p, timeout: 0.3))

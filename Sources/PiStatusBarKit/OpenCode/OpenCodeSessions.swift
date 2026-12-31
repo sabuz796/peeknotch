@@ -95,8 +95,8 @@ final class OpenCodeSessions {
     // Which sessions the CLI has as tabs, by folder. It stays there after the CLI
     // is closed. True when it changed.
     private func readTabs() -> Bool {
-        guard let date = (try? FileManager.default.attributesOfItem(atPath: tabsPath))?[.modificationDate] as? Date, date != tabsDate,
-              let data = FileManager.default.contents(atPath: tabsPath),
+        guard let date = fileAttributes(tabsPath)?[.modificationDate] as? Date, date != tabsDate,
+              let data = smallFile(tabsPath),
               let file = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
         tabsDate = date
         tabs = ((file["cwd"] as? [String: Any]) ?? [:]).mapValues { folder in
@@ -131,7 +131,7 @@ final class OpenCodeSessions {
             let id = turns[i].id
             turns[i].inBackground = running[id].map { $0 >= started } ?? false
             guard turns[i].isWorking else { continue }
-            guard let last = db.rows("SELECT type, json_extract(data, '$.status') FROM session_message WHERE session_id = ? ORDER BY seq DESC LIMIT 1",
+            guard let last = db.rows("SELECT type, json_extract(\(data), '$.status') FROM session_message WHERE session_id = ? ORDER BY seq DESC LIMIT 1",
                                      [id], { ($0.text(0), $0.text(1)) }),
                   // Its own tools, and those of the agents it started: they can ask too.
                   let helpers = db.rows("SELECT id FROM session_v2 WHERE parent_id = ? AND time_busy > coalesce(time_idle, 0)", [id], { $0.text(0) }),
@@ -147,14 +147,16 @@ final class OpenCodeSessions {
         return turns
     }
 
+    private let data = Database.json("data")
+
     // Those of its newest reply that are not finished.
     private func tools(_ db: Database, of id: String) -> [OpenCodeTurn.Tool]? {
         db.rows("""
-            SELECT message_id || ':' || ordinal, json_extract(data, '$.name'), json_extract(data, '$.state.status'),
-              coalesce(json_extract(data, '$.time.ran'), time_created)
+            SELECT message_id || ':' || ordinal, json_extract(\(data), '$.name'), json_extract(\(data), '$.state.status'),
+              coalesce(json_extract(\(data), '$.time.ran'), time_created)
             FROM session_part WHERE session_id = ?1 AND type = 'tool'
               AND message_id = (SELECT id FROM session_message WHERE session_id = ?1 AND type = 'assistant' ORDER BY seq DESC LIMIT 1)
-              AND json_extract(data, '$.state.status') IN ('streaming', 'running') ORDER BY ordinal
+              AND json_extract(\(data), '$.state.status') IN ('streaming', 'running') ORDER BY ordinal
             """, [id]) { .init(id: $0.text(0), name: $0.text(1), isRunning: $0.text(2) == "running", since: $0.seconds(3)) }
     }
 }

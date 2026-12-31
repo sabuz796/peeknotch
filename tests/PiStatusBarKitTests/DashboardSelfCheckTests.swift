@@ -151,10 +151,34 @@ final class DashboardSelfCheckTests: XCTestCase {
 
         let day = buildSnapshot([contribution], range: .day, now: now)
         XCTAssertEqual(day.days.map(\.day), [today], "a bounded range also ends today")
+        contribution.byDay["9999-12-31"]?.tokens = TokenTotals(total: 7, records: 1)
+        contribution.byDay["20161-01-01"] = DayBucket() // text puts it before 2026
+        XCTAssertEqual(buildSnapshot([contribution], range: .all, now: now).days.map(\.day), [yesterday, today])
+        XCTAssertEqual(buildSnapshot([contribution], range: .day, now: now).tokens.total, 0, "and counts only what it draws")
     }
 
     // The mirror of the future clamp: one impossibly old stamp must not draw
     // hundreds of thousands of empty days before the real history.
+    // Egypt's clocks went from 23:59 on 23 April 2026 to 1:00 on the 24th.
+    func testADayWithoutAMidnight() throws {
+        let zone = DayKey.formatter.timeZone
+        defer { for f in [DayKey.formatter, DayKey.noon] { f.timeZone = zone } }
+        for f in [DayKey.formatter, DayKey.noon] { f.timeZone = TimeZone(identifier: "Africa/Cairo") }
+        func days(_ range: StatsRange, _ now: String, first: String) throws -> [String] {
+            var used = DayBucket()
+            used.tokens = TokenTotals(total: 5, records: 1)
+            let at = try XCTUnwrap(ISO8601DateFormatter().date(from: now + "T12:00:00Z"))
+            return buildSnapshot([FileContribution(byDay: [first: used].merging([now: used]) { a, _ in a })], range: range, now: at).days.map(\.day)
+        }
+        XCTAssertEqual(try days(.week, "2026-04-30", first: "2026-04-30"),
+                       ["2026-04-24", "2026-04-25", "2026-04-26", "2026-04-27", "2026-04-28", "2026-04-29", "2026-04-30"])
+        XCTAssertEqual(try days(.all, "2026-04-25", first: "2026-04-22"), ["2026-04-22", "2026-04-23", "2026-04-24", "2026-04-25"], "today is there")
+        XCTAssertEqual(try days(.day, "2026-04-24", first: "2026-04-24"), ["2026-04-24"])
+        XCTAssertEqual(try days(.month, "2026-12-31", first: "2026-12-31").last, "2026-12-31")
+        XCTAssertEqual(Format.shortDay("2026-04-24"), "24 Apr")
+        XCTAssertEqual(Format.shortDay("13:00"), "13:00", "an hour is no day")
+    }
+
     func testImpossiblyOldDayDoesNotStretchTheSeries() {
         let now = Date()
         let today = DayKey.key(now)

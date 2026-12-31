@@ -29,20 +29,16 @@ struct DayBucket: Codable, Equatable {
     // Tokens per hour, 0 to 23. nil in a cache from before there were hours.
     var byHour: [Int: Int]?
 
-    static func + (a: DayBucket, b: DayBucket) -> DayBucket {
-        var out = DayBucket()
-        out.tokens = a.tokens + b.tokens
-        out.cost = a.cost + b.cost
-        for (k, v) in a.byModel { out.byModel[k] = (out.byModel[k] ?? TokenTotals()) + v }
-        for (k, v) in b.byModel { out.byModel[k] = (out.byModel[k] ?? TokenTotals()) + v }
-        for (k, v) in a.costByModel { out.costByModel[k, default: 0] += v }
-        for (k, v) in b.costByModel { out.costByModel[k, default: 0] += v }
-        for (k, v) in a.toolCalls { out.toolCalls[k, default: 0] += v }
-        for (k, v) in b.toolCalls { out.toolCalls[k, default: 0] += v }
-        for (k, v) in a.linesByLanguage { out.linesByLanguage[k, default: 0] += v }
-        for (k, v) in b.linesByLanguage { out.linesByLanguage[k, default: 0] += v }
-        if a.byHour != nil || b.byHour != nil { out.byHour = (a.byHour ?? [:]).merging(b.byHour ?? [:], uniquingKeysWith: +) }
-        return out
+    // In place: a copy of the whole day for every line of a file takes minutes when
+    // a day has thousands of names.
+    static func += (a: inout DayBucket, b: DayBucket) {
+        a.tokens = a.tokens + b.tokens
+        a.cost = a.cost + b.cost
+        a.byModel.merge(b.byModel, uniquingKeysWith: +)
+        a.costByModel.merge(b.costByModel, uniquingKeysWith: +)
+        a.toolCalls.merge(b.toolCalls, uniquingKeysWith: +)
+        a.linesByLanguage.merge(b.linesByLanguage, uniquingKeysWith: +)
+        if let hours = b.byHour { a.byHour = (a.byHour ?? [:]).merging(hours, uniquingKeysWith: +) }
     }
 }
 
@@ -72,13 +68,14 @@ enum StatsRange: String, Codable, CaseIterable {
 
 // Whose transcripts a number comes from.
 enum Agent: String, Codable, CaseIterable {
-    case claude, pi, codex, openCode = "opencode"
+    case claude, pi, codex, openCode = "opencode", antigravity
     var label: String {
         switch self {
         case .claude: "Claude"
         case .pi: "Pi"
         case .codex: "Codex"
         case .openCode: "OpenCode"
+        case .antigravity: "Antigravity"
         }
     }
 }
@@ -136,6 +133,7 @@ struct LanguageEntry: Equatable {
 
 struct DashboardSnapshot: Equatable {
     var range: StatsRange = .all
+    var isCounting = false // the first read is not done, and there are no numbers yet
     var sessions = 0, activeDays = 0
     var tokens = TokenTotals(), cost = CostTotals()
     var days: [DayUsage] = []
@@ -154,7 +152,7 @@ struct DashboardSnapshot: Equatable {
     var todayBy: [Agent: DayUsage] = [:]
 
     var showsAll: Bool { shown == nil && agents.count > 1 }
-    // A plan has no price per token, so with Claude or Codex in it a list ranks by tokens.
+    // A plan has no price per token, so with Claude, Codex or Antigravity in it a list ranks by tokens.
     var metric: Metric { !showsAll && (shown ?? agents.first).map(Self.paid.contains) == true ? Metric(costTotal: cost.total) : .tokens }
     // The agents that say what a reply cost, and whose cost a sum of all is.
     private static let paid: Set<Agent> = [.pi, .openCode]
@@ -170,7 +168,8 @@ enum Metric {
 }
 
 struct DashboardCache: Codable {
-    var version = 4
+    static let format = 4
+    var version = format
     var timeZoneIdentifier: String
     var range: StatsRange = .all
     var shown: Agent?
@@ -182,19 +181,59 @@ struct DashboardCache: Codable {
     // one blob), so sessions and project rows keep their identity even after
     // the hot set is capped.
     var archive: [String: FileContribution] = [:]
+
+    // A sum that no longer fits in a number would end the app, and again at every start.
+    var canBeSummed: Bool {
+        var sum = 0.0
+        for c in Array(contributions.values) + Array(archive.values) {
+            var counts = [c.counted ?? 0]
+            for day in c.byDay.values {
+                counts += [day.tokens.total, day.tokens.records]
+                counts += day.byModel.values.flatMap { [$0.total, $0.records] }
+                counts += Array(day.toolCalls.values) + Array(day.linesByLanguage.values)
+                counts += Array((day.byHour ?? [:]).values)
+                for cost in Array(day.costByModel.values) + [day.cost.total] { sum += cost.magnitude }
+            }
+            for count in counts { sum += Double(count.magnitude) }
+        }
+        return sum < 1e18
+    }
+}
+
+extension FileContribution {
+    // In a damaged file a name can be a megabyte long, and every count and every
+    // drawing after it would wait for it. No real one, nor a path, has over 1024 bytes.
+    var withShortNames: FileContribution {
+        func short(_ name: String) -> String { name.utf8.count > 1024 ? oneLine(name) : name }
+        func short<V>(_ all: [String: V], _ sum: (V, V) -> V) -> [String: V] {
+            all.keys.allSatisfy { $0.utf8.count <= 1024 } ? all : Dictionary(all.map { (short($0), $1) }, uniquingKeysWith: sum)
+        }
+        var out = self
+        out.cwd = short(cwd)
+        out.model = model.map(short)
+        for (key, day) in byDay {
+            out.byDay[key]?.byModel = short(day.byModel, +)
+            out.byDay[key]?.costByModel = short(day.costByModel, +)
+            out.byDay[key]?.toolCalls = short(day.toolCalls, +)
+            out.byDay[key]?.linesByLanguage = short(day.linesByLanguage, +)
+        }
+        return out
+    }
 }
 
 // The one day key in the app. Rows are stamped with it, ranges are cut by it,
 // and "today" is read from it, so all three must use this formatter or a day
 // lands in a bucket the range filter does not look at.
 enum DayKey {
-    static let formatter: DateFormatter = {
+    static let formatter = make("yyyy-MM-dd")
+    static let noon = make("yyyy-MM-dd HH")
+    private static func make(_ format: String) -> DateFormatter {
         let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd"
+        f.dateFormat = format
         f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = TimeZone.current
         return f
-    }()
+    }
 
     static func key(_ date: Date) -> String { formatter.string(from: date) }
     static func hour(_ date: Date) -> Int { calendar.component(.hour, from: date) }
@@ -203,5 +242,6 @@ enum DayKey {
         c.timeZone = formatter.timeZone
         return c
     }()
-    static func date(_ key: String) -> Date? { formatter.date(from: key) }
+    // Noon: where clocks change at midnight, as in Egypt, one day a year has no midnight.
+    static func date(_ key: String) -> Date? { noon.date(from: key + " 12") }
 }

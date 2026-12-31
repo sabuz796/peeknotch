@@ -9,6 +9,7 @@ final class ExtensionInstallTests: XCTestCase {
     private var src = ""
     private var dest = ""
     private var log = ""
+    private var last: String?
 
     override func setUpWithError() throws {
         base = NSTemporaryDirectory() + "pistatusbar-install-\(UUID().uuidString)"
@@ -16,7 +17,6 @@ final class ExtensionInstallTests: XCTestCase {
         src = base + "/bundle.ts"
         dest = base + "/extensions/pi-statusbar.ts"
         log = base + "/log.jsonl"
-        try "bundled".write(toFile: src, atomically: true, encoding: .utf8)
     }
 
     override func tearDown() {
@@ -25,8 +25,9 @@ final class ExtensionInstallTests: XCTestCase {
 
     private func read(_ path: String) -> String? { try? String(contentsOfFile: path, encoding: .utf8) }
 
-    private func install() {
-        StatusController.installExtension(src: src, dest: dest, logPath: log)
+    private func install(_ version: String = "bundled") {
+        try? version.write(toFile: src, atomically: true, encoding: .utf8)
+        StatusController.installExtension(src: src, dest: dest, last: &last, logPath: log)
     }
 
     func testMissingDirectoryIsCreatedAndFileInstalled() {
@@ -52,5 +53,31 @@ final class ExtensionInstallTests: XCTestCase {
         install()
         XCTAssertEqual(read(dest + ".bak"), "edited")
         XCTAssertEqual(read(dest), "bundled")
+    }
+
+    func testAnEditOutlivesLaterUpdates() throws {
+        install("v1")
+        install("v2")
+        XCTAssertNil(read(dest + ".bak"), "the app's own copy is no edit")
+        try "edited".write(toFile: dest, atomically: true, encoding: .utf8)
+        for v in ["v3", "v3", "v4", "v5"] {
+            install(v)
+            XCTAssertEqual(read(dest), v)
+            XCTAssertEqual(read(dest + ".bak"), "edited", v)
+        }
+        try "edited again".write(toFile: dest, atomically: true, encoding: .utf8)
+        install("v5")
+        XCTAssertEqual(read(dest + ".bak"), "edited again")
+        XCTAssertEqual(read(dest), "v5")
+        XCTAssertNil(read(log))
+    }
+
+    func testAnEditThatCannotBeKeptStays() throws {
+        install("v1")
+        try "edited".write(toFile: dest, atomically: true, encoding: .utf8)
+        try FileManager.default.createDirectory(atPath: dest + ".bak/full", withIntermediateDirectories: true)
+        install("v2")
+        XCTAssertEqual(read(dest), "edited")
+        XCTAssertEqual(read(log)?.contains("extension-install-failed"), true)
     }
 }

@@ -1,20 +1,22 @@
 import Cocoa
 
-// Two moments are worth interrupting for: the agent asking permission, and a
-// turn finishing. Both use stock macOS sounds from /System/Library/Sounds, so
+// Three moments are worth interrupting for: the agent asking permission, a turn
+// finishing, and confetti. All use stock macOS sounds from /System/Library/Sounds, so
 // nothing is shipped and nothing is downloaded.
 //
-// The two are deliberately different sounds. Permission needs attention now, a
-// finished turn is only informational, and one sound for both would make them
+// They are deliberately different sounds. Permission needs attention now, a
+// finished turn is only informational, and one sound for all would make them
 // indistinguishable by ear. Which cue a transition owes is decided in
 // SessionReading.cue(from:to:); this type is the speaker, not the decider.
 
 final class CuePlayer {
     private let permissionSound = NSSound(named: "Pop")
     private let doneSound = NSSound(named: "Tink")
+    private let confettiSound = NSSound(named: "Hero")
 
     var permissionEnabled = true
     var doneEnabled = true
+    var confettiEnabled = true
 
     func play(_ cue: Cue) {
         switch cue {
@@ -24,6 +26,9 @@ final class CuePlayer {
         case .done:
             guard doneEnabled else { return }
             play(doneSound)
+        case .confetti:
+            guard confettiEnabled else { return }
+            play(confettiSound)
         }
     }
 
