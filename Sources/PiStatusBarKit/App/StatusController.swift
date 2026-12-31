@@ -371,6 +371,7 @@ final class StatusController: NSObject {
             let r = touchBarLead.map { SessionReading.read($0, previous: nil, now: now) }
             touchBar.update(text: TouchBarController.text(activity: r?.sub, elapsed: r?.elapsed ?? "",
                                                           showText: touchBarShowText, showTimer: touchBarShowTimer))
+            touchBar.follow(Set(sessions.keys))
         }
         guard let lead = lead else { renderResting(finished: finished); return }
         switch SessionReading.botState(of: lead.eff) {

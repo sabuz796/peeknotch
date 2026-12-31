@@ -53,8 +53,8 @@ The **⋯** button opens a short menu with the settings and app actions. A click
   the notch. Until you choose, those that have limits show. One you tick that has none, like Pi or OpenCode's
   free models, shows its tokens and cost of today instead of a bar. The cost is the normal price of those tokens, also where a
   plan pays for them. What **Sessions** does not follow is grey. **Confetti at Reset** turns the confetti on or off.
-- **Touch Bar** (only on a Mac with a Touch Bar): **Show in Touch Bar** puts the bot in the Control
-  Strip or takes it away (on by default). **Show Activity Text** and **Show Timer** choose what the
+- **Touch Bar** (only on a Mac with a Touch Bar): **Show in Touch Bar** puts the bot on the
+  Touch Bar or takes it away (on by default). **Show Activity Text** and **Show Timer** choose what the
   open bar shows next to the bot, separately from the menu bar.
 - **Sounds**: **When Waiting**, **When Done** and **With Confetti**, three optional notification sounds. Turning one on
   plays it once, so you hear what you chose. The last one is grey while no confetti can fall.
@@ -166,10 +166,10 @@ place; the other one closes. Esc in the terminal means no. Good to know:
   do anything your account can.
 - Questions from other Pi extensions make the bot hop as before, but are answered in the terminal.
 
-**The Touch Bar.** On a MacBook Pro with a Touch Bar, the bot also sits in the Control Strip at the
-right end of the bar, moving exactly like the one in the menu bar. Tap it to open a full-width bar
-with the current step and timer (each can be turned off in the ⋯ menu); tap that to jump to the session's terminal, or use
-the close box to fold it back. macOS normally shows the Touch Bar only for the app in front, so
+**The Touch Bar.** On a MacBook Pro with a Touch Bar, the bot shows there too, moving exactly like the
+one in the menu bar. When a session starts, it opens on the left with the current step and timer (each
+can be turned off in the ⋯ menu); tap the text to jump to the session's terminal. Tap the bot, or the close box, to
+move it to the right, into the Control Strip, and tap it there to bring it back. When no session is left, it moves to the right by itself. macOS normally shows the Touch Bar only for the app in front, so
 this uses private Touch Bar calls, the same ones other Touch Bar tools use. If a macOS update
 removes them, the Touch Bar bot goes away and the rest of the app keeps working.
 

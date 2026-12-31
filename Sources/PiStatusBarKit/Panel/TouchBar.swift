@@ -95,9 +95,10 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
     private lazy var mainView = makeMainView()
     private(set) var isOn = false // the setting
     private var isShown = false
+    private var sessions: Set<String> = [] // as of the last look, none while out of sight
     var isAway = false { didSet { apply() } } // hidden along with the notch bar
 
-    // A tap on the open bar: jump to the session it shows.
+    // A tap on the open bar's text: jump to the session it shows.
     var tapped: () -> Void = {}
 
     // The layers the menu bar bot also draws into, only while shown.
@@ -138,9 +139,31 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
             PrivateTouchBar.setControlStripPresence(trayId, true)
             PrivateTouchBar.showCloseBox(true)
         } else {
+            sessions = []
             PrivateTouchBar.minimize(bar)
             PrivateTouchBar.setControlStripPresence(trayId, false)
             PrivateTouchBar.removeSystemTrayItem(tray)
+        }
+    }
+
+    // Left is the open bar, right the Control Strip.
+    enum Side { case left, right }
+
+    // A session that starts brings the bot to the left. There it stays until you tap it
+    // or the last session ends; nil leaves it where it is.
+    static func side(from old: Set<String>, to new: Set<String>) -> Side? {
+        if !new.isSubset(of: old) { return .left }
+        return new.isEmpty && !old.isEmpty ? .right : nil
+    }
+
+    func follow(_ now: Set<String>) {
+        guard isShown else { return }
+        let side = Self.side(from: sessions, to: now)
+        sessions = now
+        switch side {
+        case .left: open()
+        case .right: fold()
+        case nil: break
         }
     }
 
@@ -157,6 +180,7 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
     }
 
     private func open() { PrivateTouchBar.present(bar, trayId: trayId) }
+    private func fold() { PrivateTouchBar.minimize(bar) }
 
     func touchBar(_ touchBar: NSTouchBar, makeItemForIdentifier id: NSTouchBarItem.Identifier) -> NSTouchBarItem? {
         guard id == mainId else { return nil }
@@ -165,26 +189,33 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
         return item
     }
 
-    // The open bar: a bigger bot and the lead session's activity and timer. A tap jumps
-    // to that session, the system close box folds it back into the strip.
+    // The open bar: a bigger bot and the lead session's activity and timer. A tap on the
+    // bot, or the system close box, folds it back into the strip; one on the text jumps
+    // to that session.
     private func makeMainView() -> NSView {
-        let view = TapView(frame: NSRect(x: 0, y: 0, width: 420, height: 30))
+        let row = NSView(frame: NSRect(x: 0, y: 0, width: 420, height: 30))
+        let bot = TapView(frame: NSRect(x: 0, y: 0, width: 36, height: 30))
         big.position = CGPoint(x: 18, y: 15)
         big.setAffineTransform(CGAffineTransform(scaleX: 1.25, y: 1.25))
-        view.layer?.addSublayer(big)
+        bot.layer?.addSublayer(big)
+        bot.tapped = { [weak self] in self?.fold() }
+        bot.setAccessibilityLabel("Move PeekNotch to the right")
+        let view = TapView(frame: NSRect(x: 36, y: 0, width: 384, height: 30))
+        row.addSubview(bot)
+        row.addSubview(view)
         label.font = .monospacedDigitSystemFont(ofSize: 14, weight: .regular)
         label.textColor = .white
         label.lineBreakMode = .byTruncatingTail
         label.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(label)
         NSLayoutConstraint.activate([
-            view.widthAnchor.constraint(equalToConstant: 420),
-            label.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 40),
+            row.widthAnchor.constraint(equalToConstant: 420),
+            label.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 4),
             label.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -8),
             label.centerYAnchor.constraint(equalTo: view.centerYAnchor),
         ])
         view.tapped = { [weak self] in self?.tapped() }
         view.setAccessibilityLabel("PeekNotch session status")
-        return view
+        return row
     }
 }
