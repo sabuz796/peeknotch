@@ -2,7 +2,7 @@
 
 Versions are tags on this repository. Only released versions are listed here, newest first. The installed app is what each entry describes; build-internal work and documentation-only commits are left out unless they change what the app or its installer does.
 
-## [Unreleased]
+## [0.2.0]
 
 - **Antigravity** joins too, from its CLI and its app: its sessions with their own logo and orb, the finished card with **Open Antigravity**, the weekly limit of its Gemini models, and its part of the Dashboard. Sessions come from the files Antigravity keeps on your Mac, opened to read only; only numbers, names and times are taken from them. For the limit the app asks Antigravity's own `agy` command, so there is no login. A click brings its app to the front, but cannot open the exact session there.
 - **OpenCode** joins too, from its CLI and its app: its sessions with their own logo and orb, the finished card with **Open OpenCode**, the limits of its paid plan, OpenCode Go (5-hour, weekly and monthly), and its part of the Dashboard, with the history of OpenCode 1. Sessions come from the database OpenCode keeps on your Mac, opened to read only; only numbers, names and times are taken from it. For the limits the app asks OpenCode itself, so there is no login.
