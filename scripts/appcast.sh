@@ -13,8 +13,8 @@ mkdir -p "$FEED"
 trap 'rm -rf "$FEED"' EXIT
 cp "build/PeekNotch-$V.dmg" "$FEED/"
 # What's new: this version's part of the changelog.
-awk -v head="## [$V]" '/^## /{on = ($0 == head); next} on' CHANGELOG.md > "$FEED/PeekNotch-$V.md"
-grep -q '^- ' "$FEED/PeekNotch-$V.md" || { echo "error: CHANGELOG.md says nothing under [$V]" >&2; exit 1; }
+awk -v head="## [$V]" '/^## /{on = ($0 == head); next} on' docs/CHANGELOG.md > "$FEED/PeekNotch-$V.md"
+grep -q '^- ' "$FEED/PeekNotch-$V.md" || { echo "error: docs/CHANGELOG.md says nothing under [$V]" >&2; exit 1; }
 
 .build/artifacts/sparkle/Sparkle/bin/generate_appcast --ed-key-file - --embed-release-notes \
   --download-url-prefix "$FROM" --link https://github.com/sabuz796/peeknotch --maximum-versions 1 "$FEED"

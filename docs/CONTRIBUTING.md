@@ -81,34 +81,7 @@ land untested.
 |---|---|
 | `Package.swift` | One package: the library, the executable and the tests |
 | `Sources/PiStatusBar/main.swift` | Entry point. Starts the app from the library |
-| `Sources/PiStatusBarKit/App.swift` | App startup |
-| `Sources/PiStatusBarKit/AppPaths.swift` | The state directory layout the app and the extension share |
-| `Sources/PiStatusBarKit/StatusController.swift` | Status item, session polling, which state the bot plays |
-| `Sources/PiStatusBarKit/StatusController+Panel.swift` | Opening and closing the panel, session order, the settings |
-| `Sources/PiStatusBarKit/StatusController+Claude.swift` | Following Claude Code: its sessions, limits, resets, and Open at Login |
-| `Sources/PiStatusBarKit/StatusController+Codex.swift` | Following Codex: its sessions and opening its app |
-| `Sources/PiStatusBarKit/StatusController+OpenCode.swift` | Following OpenCode: its sessions and limits |
-| `Sources/PiStatusBarKit/StatusController+Antigravity.swift` | Following Antigravity: its sessions and limit |
-| `Sources/PiStatusBarKit/Processes.swift` | What the kernel says about running programs, for Codex, OpenCode and Antigravity |
-| `Sources/PiStatusBarKit/Limits.swift` | A plan's limit, its reset and the bars, for Claude and Codex |
-| `Sources/PiStatusBarKit/Guide.swift` | What is installed, and the welcome and ready cards for a Mac with no session |
-| `Sources/PiStatusBarKit/SessionRules.swift` | The rules for what counts as alive, stale or finished |
-| `Sources/PiStatusBarKit/SessionReading.swift` | What one session means: effective state, glyphs, labels, cues, lead selection |
-| `Sources/PiStatusBarKit/RunProcess.swift` | Running a command with a time limit and collecting what it prints |
-| `Sources/PiStatusBarKit/SpinnerWords.swift` | The words shown while Pi thinks, one per line; edit the list to change them |
-| `Sources/PiStatusBarKit/Bot/` | The menu bar bot: its motion (`BotEngine`), its shape (`BotShape`) and the view (`BotView`); `AnimatedView` stops any mark nobody can see |
-| `Sources/PiStatusBarKit/Updates/` | Updates: `Updater` drives Sparkle, `UpdateState` holds what the cards and the line say |
-| `Sources/PiStatusBarKit/Orbs/` | The orb on each session row: `OrbCore` is Thinking Orbs, cut down to the looks the app shows, and `OrbView` draws it |
-| `Sources/PiStatusBarKit/Notch/` | The notch bar: its rules (`NotchRules`), its window (`NotchController`) and its contents (`NotchView`) |
-| `Sources/PiStatusBarKit/Claude/` | Reading Claude's session files (`ClaudeSessions`), the tool it is using and what it left in the background (`ClaudeActivity`) and limits (`ClaudeUsage`), and the confetti |
-| `Sources/PiStatusBarKit/Codex/` | Finding a running Codex and its sessions (`CodexSessions`), and reading its logs (`CodexLog`) |
-| `Sources/PiStatusBarKit/OpenCode/` | OpenCode's open sessions (`OpenCodeSessions`), the limits of its paid plan (`OpenCodeLimits`), and reading its database (`Database`) |
-| `Sources/PiStatusBarKit/Antigravity/` | Antigravity's open sessions (`AntigravitySessions`) and its weekly limit (`AntigravityLimits`) |
-| `Sources/PiStatusBarKit/TouchBar.swift` | The Touch Bar bot: the private Control Strip calls, the hardware check, the bar it opens |
-| `Sources/PiStatusBarKit/MenuPanel.swift` | The panel: the Now/Dashboard switch, session rows, the ⋯ menu |
-| `Sources/PiStatusBarKit/Sounds.swift` | The notification sounds |
-| `Sources/PiStatusBarKit/Log.swift` | The JSONL log the app and the extension share |
-| `Sources/PiStatusBarKit/Dashboard/` | The Dashboard: scanning, storing and drawing the numbers (`StatsView.swift`) |
+| `Sources/PiStatusBarKit/` | Everything else in the app, one folder per part: see **Inside the app** below |
 | `extensions/pi-statusbar.ts` | The Pi extension that writes the session files and holds risky commands |
 | `tools/AppIcon/main.swift` | Renders `images/app-icon.svg` into an `.iconset`; `build.sh` makes the `.icns` |
 | `tests/` | The package tests, their session fixtures, the extension state machine and the permission gate |
@@ -116,10 +89,32 @@ land untested.
 | `scripts/check.sh` | The checks CI runs: build, tests, typecheck, schema/docs checks |
 | `.githooks/pre-commit` | Staged whitespace and shell syntax check |
 | `docs/GUIDE.md` | Every feature, setting and fix, for users |
-| `CODING_STANDARDS.md` | Review rules for this repo |
+| `docs/CHANGELOG.md` | What is new in each version; the release job puts it in the update card |
+| `docs/GLOSSARY.md` | What the words in this project mean |
+| `docs/CODING_STANDARDS.md` | Review rules for this repo |
 | `build.sh` | Builds the app, both chip kinds, plus the icon and an optional DMG |
 | `.github/workflows/` | CI on every push, and the release job that runs on a tag |
-| `LICENSE` | MIT |
+| `homebrew/Casks/peeknotch.rb` | The Homebrew entry; the release job fills in the version and copies it to the tap |
+| `images/` | The app icon, the README video, and the language and model logos the app ships |
+| `LICENSE`, `licenses/` | MIT, and the licenses of Thinking Orbs and Sparkle |
+
+**Inside the app** (`Sources/PiStatusBarKit/`)
+
+| Folder | What is in it |
+|---|---|
+| `App/` | App startup (`App`), the folders the app and the extension share (`AppPaths`), and the welcome and ready cards for a Mac with no session (`Guide`). `StatusController` owns the status item, the session polling and which state the bot plays. Its parts: `StatusController+Panel` opens the panel, orders the sessions, holds the settings and shows a session's terminal; `StatusController+Claude`, `StatusController+Codex`, `StatusController+OpenCode` and `StatusController+Antigravity` follow each agent |
+| `Sessions/` | What counts as alive, stale or finished, and which terminal a session is in (`SessionRules`); what one session means: state, labels, cues, which one leads (`SessionReading`); the words shown while Pi thinks (`SpinnerWords`); a plan's limit, its reset and the bars (`Limits`) |
+| `Claude/` | Claude's session files (`ClaudeSessions`), the tool it is using and what it left in the background (`ClaudeActivity`), its limits (`ClaudeUsage`), and the confetti when a limit starts over (`Confetti`) |
+| `Codex/` | Finding a running Codex and its sessions (`CodexSessions`), and reading its logs (`CodexLog`) |
+| `OpenCode/` | OpenCode's open sessions (`OpenCodeSessions`) and the limits of its paid plan (`OpenCodeLimits`) |
+| `Antigravity/` | Antigravity's open sessions (`AntigravitySessions`) and its weekly limit (`AntigravityLimits`) |
+| `Panel/` | The panel: the Now/Dashboard switch, the session rows, the ⋯ menu (`MenuPanel`); the Touch Bar bot, its hardware check and the bar it opens (`TouchBar`) |
+| `Notch/` | The notch bar: its rules (`NotchRules`), its window (`NotchController`) and its contents (`NotchView`) |
+| `Bot/` | The menu bar bot: its motion (`BotEngine`), its shape (`BotShape`) and the view (`BotView`); `AnimatedView` stops any mark nobody can see |
+| `Orbs/` | The orb on each session row: `OrbCore` is Thinking Orbs, cut down to the looks the app shows, and `OrbView` draws it |
+| `Dashboard/` | The numbers: read from Pi's, Claude's and Codex's logs (`Scanner`), from OpenCode (`OpenCodeScanner`) and from Antigravity (`AntigravityScanner`), kept by day (`Model`, `Store`) and added up for a range (`Snapshot`). The view (`StatsView`), its columns (`Charts`), its colours, number formats and small views (`Views`), and the language and model logos (`LanguageMarks`) |
+| `Updates/` | `Updater` drives Sparkle, `UpdateState` holds what the cards and the line say, `UpdateViews` draws the line |
+| `System/` | What the kernel says about running programs (`Processes`), running a command with a time limit (`RunProcess`), reading an agent's database (`Database`), the log the app and the extension share (`Log`), and the notification sounds (`Sounds`) |
 
 **Releasing.** The version in the app comes from the newest git tag, so a release is a tag:
 
@@ -129,7 +124,7 @@ git tag v0.1.0 && git push origin v0.1.0
 
 The Release workflow then runs the tests, builds the app, writes a `.dmg` and its SHA-256, verifies
 the app signature, and publishes them as a GitHub release, with the signed update feed that installed
-apps check. Name the version in `CHANGELOG.md` first: its first lines are what the update card shows.
+apps check. Name the version in `docs/CHANGELOG.md` first: its first lines are what the update card shows.
 `PISTATUS_VERSION=0.1.0 ./build.sh`
 overrides the version by hand for a local build. CI runs `./scripts/check.sh` on every push to
 `main`, then builds the app and verifies its signature.
@@ -144,9 +139,9 @@ overrides the version by hand for a local build. CI runs `./scripts/check.sh` on
 Never commit the private half. If it is lost, installed apps cannot update any more and people have to
 install the next version by hand.
 
-**House rules.** `AGENTS.md` is the project map; `CODING_STANDARDS.md` is what
+**House rules.** `AGENTS.md` is the project map; `docs/CODING_STANDARDS.md` is what
 reviews enforce.
 
-**Change the list.** Edit `Sources/PiStatusBarKit/SpinnerWords.swift`: one word per line, the `…` is
+**Change the list.** Edit `Sources/PiStatusBarKit/Sessions/SpinnerWords.swift`: one word per line, the `…` is
 added for you, and a line starting with `#` is skipped. Rebuild the app (`./build.sh`) to use the new
 list. If the number of words changes, update the count in `testSpinnerWordListIsTheEditedFile`.

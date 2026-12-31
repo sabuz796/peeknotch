@@ -34,5 +34,5 @@ failure path: reaped, missing, unreadable.
 
 ## Docs
 
-Adding a top-level `Sources/PiStatusBarKit/*.swift` file updates the CONTRIBUTING.md file
-map; `scripts/check.sh --docs` enforces it. `GLOSSARY.md` owns the domain terms.
+A new Swift file goes into the folder of its part under `Sources/PiStatusBarKit/`, not beside the
+folders, and into the `docs/CONTRIBUTING.md` file map; `scripts/check.sh --docs` enforces both. `docs/GLOSSARY.md` owns the domain terms.

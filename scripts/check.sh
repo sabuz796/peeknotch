@@ -16,7 +16,7 @@ if [ -n "${DSH_SESSION_ID:-}" ]; then
 fi
 
 docs_checks() {
-  local ts_keys swift_keys file
+  local ts_keys swift_keys file name
   ts_keys="$(sed -n '/^interface StatusFile {/,/^}/p' extensions/pi-statusbar.ts \
     | sed -n 's/^[[:space:]]*\([A-Za-z_][A-Za-z0-9_]*\):.*/\1/p' | sort -u)"
   swift_keys="$(grep -rho 'o\["[A-Za-z0-9_]*"\]' Sources/PiStatusBarKit \
@@ -29,9 +29,13 @@ docs_checks() {
     return 1
   fi
 
-  for file in Sources/PiStatusBarKit/*.swift; do
-    grep -Fq "$(basename "$file")" CONTRIBUTING.md \
-      || { echo "CONTRIBUTING.md file map is missing $(basename "$file")" >&2; return 1; }
+  for file in Sources/PiStatusBarKit/*.swift Sources/PiStatusBarKit/*/*.swift; do
+    [ -e "$file" ] || continue # no loose files is how it should be
+    name="$(basename "$file" .swift)"
+    [ "$file" != "Sources/PiStatusBarKit/$name.swift" ] \
+      || { echo "$file belongs in one of the folders beside it" >&2; return 1; }
+    grep -Fq "\`$name\`" docs/CONTRIBUTING.md \
+      || { echo "docs/CONTRIBUTING.md file map is missing $name" >&2; return 1; }
   done
   echo "docs/schema: ok"
 }

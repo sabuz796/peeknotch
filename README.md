@@ -113,7 +113,7 @@ Without Homebrew, follow the [steps in the guide](docs/GUIDE.md#uninstall-withou
 
 ## Want to help?
 
-Ideas, bug reports and code are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) shows how to build the app and where
+Ideas, bug reports and code are welcome. [CONTRIBUTING.md](docs/CONTRIBUTING.md) shows how to build the app and where
 everything lives.
 
 ## Thank you

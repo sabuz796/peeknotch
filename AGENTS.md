@@ -4,11 +4,11 @@ macOS menu bar app plus the Pi extension that writes its session state files.
 
 ## Start here
 
-- File map: [CONTRIBUTING.md](CONTRIBUTING.md), "Where things live"
+- File map: [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md), "Where things live"
 - Features and settings: [docs/GUIDE.md](docs/GUIDE.md); the README stays short
-- Domain terms: [GLOSSARY.md](GLOSSARY.md)
+- Domain terms: [docs/GLOSSARY.md](docs/GLOSSARY.md)
 - Local handoff: `docs/HANDOFF.md` (gitignored; read it first if it exists)
-- Review standards: [CODING_STANDARDS.md](CODING_STANDARDS.md)
+- Review standards: [docs/CODING_STANDARDS.md](docs/CODING_STANDARDS.md)
 - Local check: `./scripts/check.sh` (mirrors `.github/workflows/ci.yml`)
 - Build and install notes: `docs/HANDOFF.md`, "Build / install notes"
 
