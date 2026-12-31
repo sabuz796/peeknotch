@@ -194,10 +194,41 @@ final class SessionRulesTests: XCTestCase {
         XCTAssertEqual(name("tmux", "%3", "tmux"), "tmux")
         XCTAssertEqual(name("cmux", "pane:1", "ghostty"), "cmux")
         XCTAssertEqual(name("Rex", "block:1", "rex"), "Rex")
+        XCTAssertEqual(name("kitty", "7", ""), "kitty")
         XCTAssertEqual(name("", "", "ghostty"), "Ghostty")
         XCTAssertEqual(name("", "", "Apple_Terminal"), "Terminal")
         XCTAssertNil(name("Evil", "1", "ghostty"), "a click would do nothing")
         XCTAssertNil(name("", "", "something-else"))
+    }
+
+    func testEachTerminalIsAskedForTheTabItKnows() {
+        let id = "6F1C2A90-0000-4000-8000-000000000001"
+        func command(_ app: String, tty: String? = "/dev/ttys004", _ variables: [String: String] = [:]) -> [String]? {
+            showTabCommand(in: app, at: "/Apps/x.app", tty: tty, variable: { variables[$0] })
+        }
+        for app in ["com.apple.Terminal", "com.mitchellh.ghostty"] {
+            XCTAssertEqual(command(app)?.first, "osascript")
+            XCTAssertEqual(command(app)?.last, "/dev/ttys004", "a value of its own, not part of the script")
+            XCTAssertEqual(command(app)?.contains("tell application id \"\(app)\""), true)
+            XCTAssertNil(command(app, tty: nil))
+        }
+        XCTAssertEqual(command("com.cmuxterm.app", ["CMUX_SURFACE_ID": id])?.last, id)
+        XCTAssertNil(command("com.cmuxterm.app", ["CMUX_SURFACE_ID": "pane:3"]), "what an older extension wrote")
+        XCTAssertNil(command("com.cmuxterm.app"))
+        XCTAssertEqual(command("net.kovidgoyal.kitty", ["KITTY_WINDOW_ID": "7", "KITTY_LISTEN_ON": "unix:/tmp/k-1"]),
+                       ["/Apps/x.app/Contents/MacOS/kitten", "@", "--to=unix:/tmp/k-1", "focus-window", "--match=id:7"])
+        XCTAssertNil(command("net.kovidgoyal.kitty", ["KITTY_WINDOW_ID": "7"]), "Remote Control is off")
+        XCTAssertNil(command("net.kovidgoyal.kitty", ["KITTY_WINDOW_ID": "7", "KITTY_LISTEN_ON": "tcp:example.com:1"]), "only on this Mac")
+        XCTAssertNil(command("net.kovidgoyal.kitty", ["KITTY_WINDOW_ID": "all", "KITTY_LISTEN_ON": "unix:/tmp/k"]))
+        XCTAssertNil(command("com.googlecode.iterm2"), "it only comes to the front")
+    }
+
+    func testAVariableOfAProcess() {
+        let own = ProcessInfo.processInfo.processIdentifier
+        XCTAssertEqual(Processes.variable("PATH", of: own), ProcessInfo.processInfo.environment["PATH"])
+        XCTAssertNil(Processes.variable("PAT", of: own), "a part of a name is no name")
+        XCTAssertNil(Processes.variable("NOT_THERE", of: own))
+        XCTAssertNil(Processes.variable("PATH", of: 9_999_999), "no such process")
     }
 
     func testTheLatestTmuxClientIsRaised() {

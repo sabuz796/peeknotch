@@ -131,10 +131,37 @@ func terminalAppName(_ termProgram: String) -> String? {
 }
 
 // What a click on this session opens, by name, or nil when there is nothing to
-// open. A pane's app is one of the three the focus code can drive.
+// open. A pane's app is one the focus code can drive.
 func terminalName(_ s: Session) -> String? {
     if s.terminalWindowId.isEmpty || s.terminalApp.isEmpty { return terminalAppName(s.termProgram) }
-    return ["cmux", "tmux", "Rex"].contains(s.terminalApp) ? s.terminalApp : nil
+    return ["cmux", "tmux", "Rex", "kitty"].contains(s.terminalApp) ? s.terminalApp : nil
+}
+
+// What shows the tab a process runs in, or nil when its terminal, told by its bundle id,
+// cannot be asked. Terminal and Ghostty know the tty of each tab. cmux and kitty name the
+// tab in the environment, and kitty only answers with Remote Control on.
+func showTabCommand(in app: String, at path: String, tty: String?, variable: (String) -> String?) -> [String]? {
+    func script(_ show: String, _ tab: String) -> [String] {
+        ["osascript", "-e", "on run argv", "-e", "tell application id \"\(app)\"", "-e", show, "-e", "activate", "-e", "end tell", "-e", "end run", tab]
+    }
+    switch app {
+    case "com.apple.Terminal":
+        return tty.map { script("""
+            set wanted to first window whose tty of tabs contains item 1 of argv
+            set selected of (first tab of wanted whose tty is item 1 of argv) to true
+            set miniaturized of wanted to false
+            set index of wanted to 1
+            """, $0) }
+    case "com.mitchellh.ghostty":
+        return tty.map { script("focus (first terminal whose tty is item 1 of argv)", $0) }
+    case "com.cmuxterm.app":
+        guard let id = variable("CMUX_SURFACE_ID"), UUID(uuidString: id) != nil else { return nil }
+        return script("focus terminal id (item 1 of argv)", id)
+    case "net.kovidgoyal.kitty":
+        guard let id = variable("KITTY_WINDOW_ID").flatMap({ Int($0) }), let socket = variable("KITTY_LISTEN_ON"), socket.hasPrefix("unix:") else { return nil }
+        return [path + "/Contents/MacOS/kitten", "@", "--to=" + socket, "focus-window", "--match=id:\(id)"]
+    default: return nil
+    }
 }
 
 // The tmux client used last, from `tmux list-clients` lines of "activity pid".

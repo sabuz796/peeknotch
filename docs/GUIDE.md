@@ -67,7 +67,14 @@ The **⋯** button opens a short menu with the settings and app actions. A click
 The panel never takes the keyboard, so the app you are typing in keeps the focus. Click anywhere
 outside to dismiss it. Once you have clicked inside it, ⌘D opens the Dashboard, Esc closes it and ⌘Q quits.
 
-**Clicking a session** brings its terminal to the front, so you can go answer whatever Pi is asking. This works for known terminals: Terminal, iTerm, Warp, Visual Studio Code, Ghostty, Alacritty, WezTerm, Hyper and Rex. In tmux and cmux it goes to the exact pane, and in Rex to the exact tab once you turn on **Remote Control** in Rex under Settings > General (without it, Rex opens on whichever tab it last showed); for tmux, the terminal that shows it comes forward too. A session in another terminal shows no click target and you raise that window yourself, so a name from a session file can never launch an arbitrary app.
+**Clicking a session** goes to its exact tab in Terminal, Ghostty and Rex, for every agent.
+
+- **Terminal and Ghostty:** the first click makes macOS ask whether PeekNotch may control that app. Click **Allow**. macOS can ask again after an update.
+- **Rex:** turn on **Remote Control** in Rex under Settings > General.
+- **tmux, cmux and kitty:** built in, but not tested yet. cmux asks like Terminal does. kitty needs `allow_remote_control socket-only` and
+  `listen_on unix:/tmp/kitty` in your `kitty.conf`.
+
+Without that, and in iTerm, Warp, Visual Studio Code, Alacritty, WezTerm and Hyper, the terminal comes to the front on the tab it last showed.
 
 **The notch bar.** A black bar at the top centre of the screen: around the notch on a Mac that has one,
 the same shape in its place on a Mac that does not. It shows the bot and the number of working sessions.

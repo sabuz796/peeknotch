@@ -24,9 +24,6 @@ let antigravityDir = (NSHomeDirectory() as NSString).appendingPathComponent(".ge
 // write over it. Before there was a number, it had the old name.
 let dashboardCachePath = (stateRootDir as NSString).appendingPathComponent("dashboard-cache-\(DashboardCache.format).json")
 let oldDashboardCachePath = (stateRootDir as NSString).appendingPathComponent("dashboard-cache.json")
-// Drop point when a click-to-focus command fails: the extension re-detects
-// its pane ids immediately, because a failed focus usually means a stale id.
-let refreshPanePath = (stateRootDir as NSString).appendingPathComponent("refresh-pane")
 // One log file for the app and the extension: JSON lines, one record per event.
 let logFilePath = (stateRootDir as NSString).appendingPathComponent("log.jsonl")
 // Where the panel's bug button sends a report.

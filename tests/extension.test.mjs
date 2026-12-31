@@ -49,8 +49,8 @@ test("pi-statusbar extension state machine", async (t) => {
 	let paneCb = null;
 	let beatsCleared = 0;
 	globalThis.setInterval = (cb, ms) => {
-		if (ms === 30000) beat = cb;
-		else if (ms === 3000) paneCb = cb;
+		if (cb.name === "patchPaneFieldsAsync") paneCb = cb;
+		else if (ms === 30000) beat = cb;
 		return { unref() {} };
 	};
 	globalThis.clearInterval = (handle) => {
@@ -67,7 +67,7 @@ test("pi-statusbar extension state machine", async (t) => {
 	});
 
 	const extensionPath = fileURLToPath(new URL("../extensions/pi-statusbar.ts", import.meta.url));
-	const { default: register, execOut, paneFromTmux, paneFromCmux, paneFromRex, promptStart, replyStart } = await import(extensionPath);
+	const { default: register, execOut, paneFromTmux, paneFromEnv, paneFromRex, promptStart, replyStart } = await import(extensionPath);
 
 	const handlers = {};
 	const pi = {
@@ -82,7 +82,7 @@ test("pi-statusbar extension state machine", async (t) => {
 	const stateFile = path.join(statusDir, "state.d", "sess-1.json");
 	const readState = () => JSON.parse(fs.readFileSync(stateFile, "utf8"));
 	const stateDirPath = path.join(statusDir, "state.d");
-	const TOTAL = 64;
+	const TOTAL = 60;
 	const done = [];
 
 	function step(name, fn) {
@@ -210,52 +210,32 @@ test("pi-statusbar extension state machine", async (t) => {
 			assert.strictEqual(after.label, "");
 		});
 
-		// H. Pane refresh: the app's failed-focus marker is consumed by the
-		// pane timer, and the tick keeps the user-visible state fields intact
+		// H. The pane timer keeps the user-visible state fields intact
 		// (terminal fields legitimately change when a multiplexer is present).
 		step("H pane timer captured", () => assert.strictEqual(typeof paneCb, "function"));
-		fs.writeFileSync(path.join(statusDir, "refresh-pane"), JSON.stringify({ ts: Math.floor(Date.now() / 1000) }));
 		const beforePane = readState();
-		paneCb();
+		await paneCb();
 		const afterPane = readState();
-		step("H pane tick consumes the refresh marker", () =>
-			assert.ok(!fs.existsSync(path.join(statusDir, "refresh-pane"))));
 		step("H pane tick preserves the session row", () => {
 			for (const key of ["state", "label", "project", "cwd", "sessionId", "pid", "started", "startedAt"]) {
 				assert.strictEqual(afterPane[key], beforePane[key]);
 			}
 		});
 
-		// J. The marker names its session. A session owned by another Pi
-		// process must be left for up to 15 s; a stale marker is dropped so
-		// no one waits on a dead owner.
-		fs.writeFileSync(path.join(statusDir, "state.d", "foreignsess.json"),
-			JSON.stringify({ pid: 1 }));
-		fs.writeFileSync(path.join(statusDir, "refresh-pane"),
-			JSON.stringify({ sessionId: "foreignsess", ts: Math.floor(Date.now() / 1000) }));
-		paneCb();
-		step("J sibling leaves a foreign marker", () =>
-			assert.ok(fs.existsSync(path.join(statusDir, "refresh-pane"))));
-		fs.writeFileSync(path.join(statusDir, "refresh-pane"),
-			JSON.stringify({ sessionId: "foreignsess", ts: Math.floor(Date.now() / 1000) - 20 }));
-		paneCb();
-		step("J a stale foreign marker is dropped", () =>
-			assert.ok(!fs.existsSync(path.join(statusDir, "refresh-pane"))));
-
 		// K. The pane parsers the tick shares with startup: tmux matches only
-		// own-ancestor panes, cmux reads its caller refs, garbage stays null.
+		// own-ancestor panes, cmux and kitty are read from the environment.
 		step("K tmux parser matches an ancestor pane", () =>
 			assert.deepStrictEqual(
 				paneFromTmux("%0 300\n%1 500\n", [300, 500], "tmux"),
 				{ app: "tmux", paneId: "%0" }));
 		step("L tmux parser ignores foreign panes", () =>
 			assert.strictEqual(paneFromTmux("%0 999\n", [300], "tmux"), null));
-		step("L cmux parser reads the caller refs", () =>
-			assert.deepStrictEqual(
-				paneFromCmux('{"caller":{"pane_ref":"p1","workspace_ref":"w1"}}'),
-				{ app: "cmux", paneId: "p1", workspaceId: "w1" }));
-		step("L cmux parser survives garbage", () =>
-			assert.strictEqual(paneFromCmux("not json"), null));
+		step("L cmux and kitty name the tab in the environment", () => {
+			assert.deepStrictEqual(paneFromEnv({ CMUX_SURFACE_ID: "A-1" }), { app: "cmux", paneId: "A-1" });
+			assert.deepStrictEqual(paneFromEnv({ KITTY_WINDOW_ID: "7", KITTY_LISTEN_ON: "unix:/tmp/k" }),
+				{ app: "kitty", paneId: "7", workspaceId: "unix:/tmp/k" });
+			assert.strictEqual(paneFromEnv({ KITTY_WINDOW_ID: "7" }), null, "kitty's Remote Control is off");
+		});
 
 		// M. Structured logging: a failed state write lands in log.jsonl as a
 		// JSON record. A regular file where state.d belongs makes mkdir fail.
@@ -281,8 +261,7 @@ test("pi-statusbar extension state machine", async (t) => {
 			terminalWindowId: "pane:999", terminalWorkspaceId: "workspace:9",
 			pid: process.pid, ts: Math.floor(Date.now() / 1000),
 		}));
-		paneCb();
-		await new Promise((resolve) => setTimeout(resolve, 60));
+		await paneCb();
 		const kept = JSON.parse(fs.readFileSync(stateFile, "utf8"));
 		step("N failed re-detect keeps the known pane", () => {
 			assert.strictEqual(kept.terminalApp, "cmux");
@@ -403,6 +382,7 @@ test("pi-statusbar extension state machine", async (t) => {
 		});
 	} finally {
 		const failed = done.length !== TOTAL;
+		if (failed) process.exitCode = 1; // a check that went missing too
 		console.log(
 			"\n" + (failed ? "FAIL" : "PASS") + ": " + done.length + "/" + TOTAL + " checks passed" +
 				(failed ? " (stopped at first failure, see above)" : ""),

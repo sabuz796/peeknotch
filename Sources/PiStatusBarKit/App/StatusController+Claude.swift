@@ -141,17 +141,12 @@ extension StatusController {
         }
     }
 
-    // An agent's own app opens the session itself. For a terminal, the app
-    // its process runs in comes to the front.
-    // shortcut: the exact tab only in Rex and tmux, which say what runs in each; add
-    // another terminal when it does too.
+    // An agent's own app opens the session itself.
     func focusOther(_ s: Session) {
         if let link = s.appLink, s.source.isApp {
             NSWorkspace.shared.open(link)
-        } else if let app = Self.hostApp(of: s.pid) {
-            NSWorkspace.shared.openApplication(at: app, configuration: .init())
         } else {
-            focusPane(id: s.id, pid: s.pid)
+            showTerminal(of: s)
         }
     }
 

@@ -8,22 +8,33 @@ enum Processes {
     static func children(_ pid: Int32) -> [Int32] { pids(PROC_PPID_ONLY, UInt32(pid)) }
     static func hasTerminal(_ info: proc_bsdinfo) -> Bool { info.e_tdev != UInt32.max }
 
-    // The word after the program's name, and whether it was started with one of these
-    // options ("p" is -p). The kernel hands out all arguments in one piece; nothing else
-    // of them leaves here.
+    // The word after the program's name, whether it was started with one of these
+    // options ("p" is -p), and one variable of its environment. The kernel hands out all
+    // of it in one piece; nothing else leaves here.
     static func firstArgument(_ pid: Int32) -> String? { arguments(pid).first }
     static func hasOption(_ pid: Int32, _ names: Set<String>) -> Bool {
         arguments(pid).contains { $0.hasPrefix("-") && names.contains(String($0.prefix { $0 != "=" }.drop { $0 == "-" })) }
     }
+    static func variable(_ name: String, of pid: Int32) -> String? {
+        words(pid).environment.first { $0.starts(with: Array((name + "=").utf8)) }.map { String(decoding: $0.dropFirst(name.utf8.count + 1), as: UTF8.self) }
+    }
     private static func arguments(_ pid: Int32) -> [String] {
+        words(pid).arguments.dropFirst().map { String(decoding: $0, as: UTF8.self) }
+    }
+    private static func words(_ pid: Int32) -> (arguments: ArraySlice<ArraySlice<UInt8>>, environment: ArraySlice<ArraySlice<UInt8>>) {
         var key = [CTL_KERN, KERN_PROCARGS2, pid], size = 0
-        guard sysctl(&key, 3, nil, &size, nil, 0) == 0, size > 4 else { return [] }
+        guard sysctl(&key, 3, nil, &size, nil, 0) == 0, size > 4 else { return ([], []) }
         var bytes = [UInt8](repeating: 0, count: size)
-        guard sysctl(&key, 3, &bytes, &size, nil, 0) == 0, size > 4 else { return [] }
+        guard sysctl(&key, 3, &bytes, &size, nil, 0) == 0, size > 4 else { return ([], []) }
         // How many there are, the program's path, zeros, each argument, and the environment.
-        let count = Int(bytes.withUnsafeBytes { $0.load(as: Int32.self) })
-        let words = bytes[4..<size].drop { $0 != 0 }.drop { $0 == 0 }.split(separator: 0, maxSplits: max(0, count), omittingEmptySubsequences: false)
-        return words.prefix(max(0, count)).dropFirst().map { String(decoding: $0, as: UTF8.self) }
+        let count = max(0, Int(bytes.withUnsafeBytes { $0.load(as: Int32.self) }))
+        let words = bytes[4..<size].drop { $0 != 0 }.drop { $0 == 0 }.split(separator: 0, omittingEmptySubsequences: false)
+        return (words.prefix(count), words.dropFirst(count))
+    }
+
+    // Its terminal, like /dev/ttys002.
+    static func tty(_ pid: Int32) -> String? {
+        info(pid).flatMap { hasTerminal($0) ? devname(dev_t(bitPattern: $0.e_tdev), S_IFCHR) : nil }.map { "/dev/" + String(cString: $0) }
     }
 
     private static func pids(_ kind: Int32, _ value: UInt32) -> [Int32] {

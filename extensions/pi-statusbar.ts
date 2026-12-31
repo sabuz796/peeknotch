@@ -52,9 +52,6 @@ const STATE_DIR = path.join(DIR, "state.d");
 // The app's answers to permission requests, one file per request id.
 const ANSWER_DIR = path.join(DIR, "answers.d");
 const QUIT_MARKER = path.join(DIR, "quit-intent");
-// The app drops {ts} here when a click-to-focus exits nonzero, which means
-// the state file's pane id has probably gone stale.
-const REFRESH_MARKER = path.join(DIR, "refresh-pane");
 // One log file shared with the Swift app (logFilePath there). JSON lines,
 // one record per event: {ts, level, source, event, ...fields}. Rotated at the
 // cap so disk usage stays bounded.
@@ -254,7 +251,7 @@ function pidAlive(pid: number): boolean {
 let appCacheAt = 0;
 let appCacheVal = false;
 
-// Far longer than ps, tmux or cmux ever need.
+// Far longer than ps or tmux ever need.
 const PROBE_TIMEOUT_MS = 5000;
 
 // The PID file is the source of truth: the Swift app writes its PID on
@@ -414,27 +411,23 @@ export function paneFromRex(env: NodeJS.ProcessEnv): { app: string; paneId: stri
 	return env.TERM_PROGRAM === "rex" && env.REX_BLOCK ? { app: "Rex", paneId: env.REX_BLOCK } : null;
 }
 
-export function paneFromCmux(out: string): { app: string; paneId: string; workspaceId?: string } | null {
-	try {
-		const json = JSON.parse(out);
-		const caller = json?.caller ?? {};
-		const paneRef = typeof caller?.pane_ref === "string" ? caller.pane_ref : "";
-		const workspaceRef = typeof caller?.workspace_ref === "string" ? caller.workspace_ref : "";
-		if (paneRef) return { app: "cmux", paneId: paneRef, workspaceId: workspaceRef };
-	} catch {}
+// cmux and kitty name the tab in the environment too. The app cannot read it there: Pi
+// gives itself a name, and that wipes it. It asks only the terminal Pi really runs in,
+// so a name inherited from another one does no harm.
+export function paneFromEnv(env: NodeJS.ProcessEnv): { app: string; paneId: string; workspaceId?: string } | null {
+	if (env.CMUX_SURFACE_ID) return { app: "cmux", paneId: env.CMUX_SURFACE_ID };
+	if (env.KITTY_WINDOW_ID && env.KITTY_LISTEN_ON) return { app: "kitty", paneId: env.KITTY_WINDOW_ID, workspaceId: env.KITTY_LISTEN_ON };
 	return null;
 }
 
 // Pane ids go stale when a pane is killed or moved. Re-detect periodically
 // and rewrite the terminal fields of the state files this process owns, so
-// click-to-focus follows. The refresh marker from the app re-detects early.
-const PANE_TICK_MS = 3000;
+// the row still names the right one.
 const PANE_RECHECK_MS = 30_000;
 let paneTimer: ReturnType<typeof setInterval> | null = null;
-let lastPaneCheck = 0;
 
 // Detection is async (execFile): a slow or hung ps/tmux must not block the Pi
-// process it runs inside, both at startup and on the 3 s pane tick.
+// process it runs inside, both at startup and on the pane tick.
 // execOut resolves nil on any error (binary missing, nonzero exit), an empty
 // string for a command that ran and produced nothing. One that hangs is ended:
 // the pane tick would leave another behind every time.
@@ -476,9 +469,7 @@ async function detectPaneAsync(): Promise<PaneHint | null | undefined> {
 	if (tmux) return tmux;
 	const rex = paneFromRex(process.env);
 	if (rex) return rex;
-	const cmux = paneFromCmux((await execOut("cmux", ["identify"])) ?? "");
-	if (cmux) return cmux;
-	return null;
+	return paneFromEnv(process.env);
 }
 
 function patchWith(pane: PaneHint): void {
@@ -507,38 +498,9 @@ async function patchPaneFieldsAsync(): Promise<void> {
 	patchWith(pane);
 }
 
-function paneTick(): void {
-	// Immediate refresh requested by the app. The marker names the session;
-	// a sibling Pi process must leave it for the real owner (matched by the
-	// pid inside that session's own state file), unless the session is gone
-	// or the marker is too old to be worth waiting for.
-	let raw: any = null;
-	try { raw = readJson(REFRESH_MARKER); } catch {}
-	if (raw) {
-		const sid = typeof raw.sessionId === "string" ? safeId(raw.sessionId) : "";
-		let ours = sid === "";
-		if (!ours) {
-			const prev = readPrev(sid);
-			ours = prev.pid === process.pid || !fs.existsSync(statePath(sid));
-			const ts = typeof raw.ts === "number" ? raw.ts : 0;
-			if (Math.floor(Date.now() / 1000) - ts > 15) ours = true;
-		}
-		if (ours) {
-			try { fs.rmSync(REFRESH_MARKER, { force: true }); } catch {}
-			lastPaneCheck = Date.now();
-			void patchPaneFieldsAsync();
-			return;
-		}
-	}
-	if (Date.now() - lastPaneCheck >= PANE_RECHECK_MS) {
-		lastPaneCheck = Date.now();
-		void patchPaneFieldsAsync();
-	}
-}
-
 function startPaneTimer(): void {
 	if (paneTimer) return;
-	paneTimer = setInterval(paneTick, PANE_TICK_MS);
+	paneTimer = setInterval(patchPaneFieldsAsync, PANE_RECHECK_MS);
 	// Must not hold the runtime open on its own.
 	paneTimer.unref?.();
 }

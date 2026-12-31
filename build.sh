@@ -78,7 +78,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleIconName</key><string>AppIcon</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
-  <key>LSUIElement</key><true/>$UPDATE_PLIST
+  <key>LSUIElement</key><true/>
+  <key>NSAppleEventsUsageDescription</key><string>A click on a session can then show its exact tab, not only the terminal.</string>$UPDATE_PLIST
 </dict>
 </plist>
 PLIST

@@ -251,97 +251,67 @@ extension StatusController {
 
     func focusSession(id: String) {
         guard let s = sessions[id] else { return }
-        if s.source != .pi { focusOther(s); return }
-        focusSession(id: s.id, app: s.terminalApp, pane: s.terminalWindowId,
-                     workspace: s.terminalWorkspaceId, termProgram: s.termProgram)
+        if s.source == .pi { showTerminal(of: s) } else { focusOther(s) }
     }
 
-    // Focus the session's terminal. A pane id (cmux, tmux, Rex) is exact: it runs
-    // the multiplexer's own focus command for that pane. Without one the only
-    // reachable target is the terminal app itself, raised to the front —
-    // best effort, still far better than a dead row.
-    func focusSession(id: String, app: String, pane: String, workspace: String, termProgram: String) {
-        focusQueue.async {
-            if pane.isEmpty || app.isEmpty {
-                if let name = terminalAppName(termProgram) { _ = Self.runCLI(["open", "-a", name]) }
-                return
+    func showTerminal(of s: Session) {
+        focusQueueShared.async {
+            // Pi hides its environment, and says itself what the others' tells.
+            let said: [String: String] = switch s.terminalApp {
+            case "cmux": ["CMUX_SURFACE_ID": s.terminalWindowId]
+            case "kitty": ["KITTY_WINDOW_ID": s.terminalWindowId, "KITTY_LISTEN_ON": s.terminalWorkspaceId]
+            default: [:]
             }
-            var failed = false
-            switch app {
-            case "cmux":
-                _ = Self.runCLI(["open", "-a", "cmux"])
-                var args = ["cmux", "focus-pane", "--pane", pane]
-                if !workspace.isEmpty { args += ["--workspace", workspace] }
-                failed = Self.runCLILogged(args) != 0
-            case "tmux":
-                failed = Self.runCLILogged(["tmux", "select-window", "-t", pane]) != 0
-                if !failed {
-                    _ = Self.runCLI(["tmux", "select-pane", "-t", pane])
-                    // tmux runs inside another terminal: raise the one showing it.
-                    let clients = Self.runCLI(["tmux", "list-clients", "-t", pane, "-F", "#{client_activity} #{client_pid}"]).out
-                    if let app = tmuxClient(clients).flatMap(Self.hostApp) { _ = Self.runCLI(["open", app.path]) }
-                }
-            case "Rex":
-                _ = Self.runCLI(["open", "-a", "Rex"])
-                guard let inspect = rexInspectCommand(pane) else { return }
-                let found = Self.runCLI(inspect)
-                if let show = rexShowCommand(pane, inspected: found.out) {
-                    // A refusal means Remote Control is off, not a stale pane.
-                    _ = Self.runCLILogged(show)
-                } else {
-                    failed = true
-                }
-            default:
-                return
-            }
-            if failed {
-                // A nonzero exit means the pane id is probably stale (pane
-                // closed or moved). The marker names the session, so the Pi
-                // process that owns it re-detects immediately.
-                let marker: [String: Any] = ["sessionId": id,
-                                             "ts": Int(Date().timeIntervalSince1970)]
-                try? JSONSerialization.data(withJSONObject: marker)
-                    .write(to: URL(fileURLWithPath: refreshPanePath), options: .atomic)
-            }
+            if Self.showTerminal(of: s.pid, said: said) { return }
+            if let name = terminalAppName(s.termProgram) { _ = Self.runCLI(["open", "-a", name]) }
         }
+    }
+
+    // Brings the tab a process runs in to the front, or at least its terminal. False
+    // when there is none to be found. Not on the main thread: it asks other programs.
+    static func showTerminal(of pid: Int32, said: [String: String] = [:]) -> Bool {
+        let above = SessionRules.ancestors(pid)
+        if let app = hostApp(above), let path = app.bundleURL?.path {
+            // The first time, macOS asks whether PeekNotch may control the terminal, and this waits for the answer.
+            if let show = showTabCommand(in: app.bundleIdentifier ?? "", at: path, tty: Processes.tty(pid),
+                                         variable: { said[$0] ?? Processes.variable($0, of: pid) }),
+               runCLILogged(show, timeout: 60) == 0, app.bundleIdentifier != "net.kovidgoyal.kitty" { return true }
+            return runCLI(["open", path]).status == 0
+        }
+        // Rex and tmux run their panes themselves, so a process in one has no app above it.
+        if let inside = insideRex(above) {
+            _ = runCLI(["open", "-a", "Rex"])
+            // A refusal means Remote Control is off. Rex is in front then all the same.
+            if let pane = rexPane(holding: inside, run: { runCLI($0).out }), let inspect = rexInspectCommand(pane),
+               let show = rexShowCommand(pane, inspected: runCLI(inspect).out) { _ = runCLILogged(show) }
+            return true
+        }
+        guard let pane = tmuxPane(runCLI(["tmux", "list-panes", "-a", "-F", "#{pane_id} #{pane_pid}"]).out, holding: above) else { return false }
+        _ = runCLILogged(["tmux", "select-window", "-t", pane])
+        _ = runCLI(["tmux", "select-pane", "-t", pane])
+        // tmux runs inside another terminal: the tab that shows it.
+        let clients = runCLI(["tmux", "list-clients", "-t", pane, "-F", "#{client_activity} #{client_pid}"]).out
+        return tmuxClient(clients).map { showTerminal(of: $0) } ?? true
     }
 
     // The app a process runs in: its nearest ancestor that is a normal app.
-    static func hostApp(of pid: Int32) -> URL? {
-        SessionRules.ancestors(pid).lazy.compactMap(NSRunningApplication.init(processIdentifier:))
-            .first { $0.activationPolicy == .regular }?.bundleURL
-    }
-
-    // Rex and tmux run their panes themselves, so a process in one has no app above
-    // it. The pane is the way there.
-    func focusPane(id: String, pid: Int32) {
-        focusQueue.async { [weak self] in
-            let above = SessionRules.ancestors(pid)
-            if let inside = insideRex(above) {
-                let pane = rexPane(holding: inside) { Self.runCLI($0).out }
-                // Without its pane, at least Rex comes to the front.
-                self?.focusSession(id: id, app: "Rex", pane: pane ?? "", workspace: "", termProgram: "rex")
-                return
-            }
-            let panes = Self.runCLI(["tmux", "list-panes", "-a", "-F", "#{pane_id} #{pane_pid}"]).out
-            guard let pane = tmuxPane(panes, holding: above) else { return }
-            self?.focusSession(id: id, app: "tmux", pane: pane, workspace: "", termProgram: "")
-        }
+    static func hostApp(_ ancestors: [Int32]) -> NSRunningApplication? {
+        ancestors.lazy.compactMap(NSRunningApplication.init(processIdentifier:)).first { $0.activationPolicy == .regular }
     }
 
     // Runs a CLI and logs command + exit, so a silent focus failure in the
     // field (a GUI PATH, a stale pane id) leaves evidence in log.jsonl.
-    private static func runCLILogged(_ args: [String]) -> Int32 {
-        let (status, _, stderr) = runCLI(args)
+    private static func runCLILogged(_ args: [String], timeout: TimeInterval = 2) -> Int32 {
+        let (status, _, stderr) = runCLI(args, timeout: timeout)
         logEvent(level: "info", source: "app", event: "focus-cli",
                  ["cmd": args.joined(separator: " "), "exit": String(status), "stderr": stderr])
         return status
     }
 
-    // Runs the CLI and waits, with the shared 2 s timeout. Returns the exit
+    // Runs the CLI and waits. Returns the exit
     // status, stdout and stderr, or -1 and nothing when the tool could not be
     // launched or ran too long.
-    private static func runCLI(_ args: [String]) -> (status: Int32, out: String, err: String) {
+    private static func runCLI(_ args: [String], timeout: TimeInterval = 2) -> (status: Int32, out: String, err: String) {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         p.arguments = args
@@ -352,15 +322,13 @@ extension StatusController {
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:" + (env["PATH"] ?? "/usr/bin:/bin")
         p.environment = env
-        guard let result = runProcess(p, timeout: 2) else { return (-1, "", "") }
+        guard let result = runProcess(p, timeout: timeout) else { return (-1, "", "") }
         func text(_ data: Data) -> String {
             String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         }
         return (result.status, text(result.out), text(result.err))
     }
 
-    // Serializes focus calls so rapid clicks do not interleave.
-    private var focusQueue: DispatchQueue { focusQueueShared }
 }
 
 // The popover can close on its own (transient behavior) as well as through
