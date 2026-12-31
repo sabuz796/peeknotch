@@ -196,9 +196,10 @@ final class StatsView: NSView {
                           parts: $0.parts, split: split($0.parts, Format.tokens))
             }
         case 2:
+            func lines(_ n: Int) -> String { Format.count(n) + (n == 1 ? " line" : " lines") }
             rows = s.languages.map {
-                RankedRow($0.name, Format.count($0.lines) + " lines", Double($0.lines),
-                          parts: $0.parts, split: split($0.parts) { Format.count($0) + " lines" },
+                RankedRow($0.name, lines($0.lines), Double($0.lines),
+                          parts: $0.parts, split: split($0.parts, lines),
                           mark: LanguageMarks.mark(for: $0.name), symbol: LanguageMarks.symbol(for: $0.name))
             }
         case 3:
@@ -214,10 +215,10 @@ final class StatsView: NSView {
             }
         }
         listDocument.subviews.forEach { $0.removeFromSuperview() }
-        // Only edits made with a tool say which file and how many lines.
+        // Only Claude notes what a terminal command changed.
         let unseen = listControl.selectedSegment == 2 && s.tokens.total > 0
         let list = RankedListView(rows: rows, empty: s.isCounting ? "This takes a moment the first time." : unseen
-            ? "No lines counted. Only the tools for editing files count here, not files changed with terminal commands."
+            ? "No lines counted. Changes made with terminal commands count only for Claude."
             : "Nothing in this range yet")
         list.translatesAutoresizingMaskIntoConstraints = false
         listDocument.addSubview(list)

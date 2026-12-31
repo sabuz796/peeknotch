@@ -142,6 +142,80 @@ final class DashboardAgentsTests: XCTestCase {
         XCTAssertEqual(shot.languages, [LanguageEntry(name: "Swift", lines: 3, parts: [.claude: 3]), LanguageEntry(name: "Markdown", lines: 2, parts: [.claude: 2])])
     }
 
+    // What Claude notes after a terminal command that changed files.
+    private func terminal(_ edits: [String: Any], failed: Bool = false, entrypoint: String = "cli", at date: Date = Date()) -> String {
+        var json: [String: Any] = ["type": "user", "entrypoint": entrypoint, "cwd": "/w/shop", "timestamp": ISO8601DateFormatter().string(from: date),
+                                   "message": ["role": "user", "content": []], "toolUseResult": failed ? "Error" : ["stdout": "", "bashEditDiff": edits]]
+        if failed { json["bashEditDiff"] = edits }
+        return String(data: try! JSONSerialization.data(withJSONObject: json), encoding: .utf8)! + "\n"
+    }
+    private func lines(_ s: DashboardStore) -> [String] { s.lastPassSnapshot.languages.map { "\($0.name) \($0.lines)" } }
+
+    func testWhatClaudeChangesInTheTerminalCounts() {
+        func added(_ n: Int) -> [String: Any] { ["added": n, "removed": 9] }
+        write(line("m1", tool("Bash")) + terminal(["changedFiles": ["/w/a.swift", "/w/b.md", "/w/LICENSE", "/w/c.png", "/w/Cargo.lock", "/w/package-lock.json", "/w/pnpm-lock.yaml"],
+                                                         "changedLines": [added(20), added(3), added(5), NSNull(), added(90), added(90), added(90)], "files": []]))
+        let s = store()
+        s.runPassNow()
+        XCTAssertEqual(lines(s), ["Swift 20", "Markdown 3"])
+
+        // Older ones name the changed lines, and one that failed is noted beside its error.
+        let hunk: [String: Any] = ["lines": [" same", "-old", "+new", "+more"]]
+        append(terminal(["changedFiles": ["/w/a.swift"], "files": [["filePath": "/w/a.swift", "hunks": [hunk, hunk]]]]))
+        append(terminal(["changedFiles": ["/w/b.md"], "changedLines": [added(1)], "files": []], failed: true))
+        s.runPassNow()
+        XCTAssertEqual(lines(s), ["Swift 24", "Markdown 4"])
+
+        // Copied, not written; and a script's is not Claude's own work.
+        append(terminal(["changedFiles": (0...100).map { "/w/\($0).rs" }, "changedLines": (0...100).map { _ in added(80) }, "files": []]))
+        append(terminal(["changedFiles": ["/w/a.rs"], "changedLines": [added(7)], "files": []], entrypoint: "sdk-cli"))
+        s.runPassNow()
+        XCTAssertEqual(lines(s), ["Swift 24", "Markdown 4"])
+        XCTAssertEqual(s.lastPassSnapshot.tokens.total, 433)
+        XCTAssertEqual(s.lastPassSnapshot.tools.map(\.count), [1])
+    }
+
+    func testOnlyLanguagesAreListed() {
+        func edits(_ names: [String]) -> String {
+            terminal(["changedFiles": names.map { "/w/" + $0 }, "changedLines": names.map { _ in ["added": 2] }, "files": []])
+        }
+        write(line("m1") + edits(["a.plist", "Package.resolved", "a.pbxproj", "a.svg", "a.entitlements", "a.txt", "a.csv", "yarn.lock"]))
+        let s = store()
+        s.runPassNow()
+        XCTAssertEqual(lines(s), [])
+        append(edits(["a.kt", "a.astro", "a.jsonc", "a.JSON"]))
+        s.runPassNow()
+        XCTAssertEqual(lines(s), ["JSON 4", "Astro 2", "Kotlin 2"])
+    }
+
+    // Older versions did not count them. Claude's files are read again, once; one that is gone keeps its numbers.
+    func testACacheWithoutTerminalEditsGetsThem() throws {
+        let edit = terminal(["changedFiles": ["/w/a.swift"], "changedLines": [["added": 20, "removed": 0]], "files": []])
+        write(line("m1") + edit)
+        write(line("m2", tool("Write", ["file_path": "/w/b.md", "content": "1\n2"])), "gone.jsonl")
+        writePi()
+        let old = store()
+        old.runPassNow()
+        try FileManager.default.removeItem(atPath: claude + "/shop/gone.jsonl")
+        old.saveNow()
+        var cache = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: base + "/cache.json"))) as? [String: Any])
+        XCTAssertEqual(cache.removeValue(forKey: "terminalEdits") as? Bool, true)
+        let bare = String(data: try JSONSerialization.data(withJSONObject: cache), encoding: .utf8)!
+            .replacingOccurrences(of: #""swift":20"#, with: "")
+        try bare.write(toFile: base + "/cache.json", atomically: true, encoding: .utf8)
+
+        for bytes in [Int64((line("m1") + edit).utf8.count), 0] { // the second launch has them
+            let s = store()
+            s.runPassNow()
+            XCTAssertEqual(s.bytesReadLastPass, bytes, "Pi's file is not read again")
+            XCTAssertEqual(lines(s), ["Swift 20", "Markdown 2"])
+            XCTAssertEqual(s.lastPassSnapshot.tokens.total, 933)
+            s.runPassNow()
+            XCTAssertEqual(s.lastPassSnapshot.tokens.total, 933)
+            s.saveNow()
+        }
+    }
+
     func testNothingThatWasSaidIsKept() throws {
         write(line("m1", ["type": "text", "text": "a private sentence"]) + line("m1", tool("Bash", ["command": "secret-command"])))
         let s = store()
@@ -223,7 +297,7 @@ final class DashboardAgentsTests: XCTestCase {
     func testAnEmptyLanguageListSaysWhy() {
         func texts(_ v: NSView) -> [String] { ((v as? NSTextField).map { [$0.stringValue] } ?? []) + v.subviews.flatMap(texts) }
         let nothing = "Nothing in this range yet"
-        let why = "No lines counted. Only the tools for editing files count here, not files changed with terminal commands."
+        let why = "No lines counted. Changes made with terminal commands count only for Claude."
         let view = StatsView(store: store())
         func shown(_ list: Int, _ s: DashboardSnapshot) -> [String] {
             view.listControl.selectedSegment = list
@@ -235,8 +309,9 @@ final class DashboardAgentsTests: XCTestCase {
         XCTAssertEqual(shown(2, worked), [why])
         XCTAssertEqual(shown(2, DashboardSnapshot()), [nothing], "no work at all")
         XCTAssertEqual(shown(3, worked), [nothing])
-        worked.languages = [LanguageEntry(name: "Swift", lines: 3, parts: [.claude: 3])]
+        worked.languages = [LanguageEntry(name: "Swift", lines: 3, parts: [.claude: 3]), LanguageEntry(name: "Ruby", lines: 1, parts: [.claude: 1])]
         XCTAssertEqual(shown(2, worked), [])
+        XCTAssertEqual(texts(view).filter { $0.contains(" line") }, ["3 lines", "1 line"])
     }
 
     func testTheFirstReadSaysThatItCounts() throws {

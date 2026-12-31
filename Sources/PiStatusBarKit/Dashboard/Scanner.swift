@@ -44,6 +44,7 @@ struct LineSplitter {
 
 private let usageKey = Data("\"usage\"".utf8)
 private let toolCallKey = Data("\"toolCall\"".utf8)
+private let terminalEditsKey = Data("\"bashEditDiff\":".utf8)
 private let timestampKey = Data("\"timestamp\":\"".utf8)
 private let codexMarks = ["session_meta", "turn_context", "token_count", "item_completed"].map { Data("\"\($0)\"".utf8) }
 private let sessionPrefix = Data("{\"type\":\"session\"".utf8)
@@ -190,10 +191,11 @@ class Scanner {
     // shortcut: a forked session repeats its past in a second file, which counts
     // twice (0.15% measured); remember every reply's id if that grows.
     private func consumeClaude(_ raw: Data, into contribution: inout FileContribution) {
-        guard raw.range(of: usageKey) != nil,
+        guard raw.range(of: usageKey) != nil || raw.range(of: terminalEditsKey) != nil,
               let json = try? JSONSerialization.jsonObject(with: raw) as? [String: Any],
-              json["type"] as? String == "assistant", SessionSource(entrypoint: json["entrypoint"]) != nil,
-              let message = json["message"] as? [String: Any] else { return }
+              SessionSource(entrypoint: json["entrypoint"]) != nil else { return }
+        if json["type"] as? String == "user" { return countTerminalEdits(json, into: &contribution) }
+        guard json["type"] as? String == "assistant", let message = json["message"] as? [String: Any] else { return }
         // Where it started; a later cd is not another project.
         if contribution.cwd.isEmpty { contribution.cwd = json["cwd"] as? String ?? "" }
         // A sub-agent's file holds nothing but its own replies.
@@ -215,6 +217,26 @@ class Scanner {
             bucket.toolCalls[name, default: 0] += 1
             if let args = item["input"] as? [String: Any] { countLines(tool: name.lowercased(), args: args, into: &bucket) }
         }
+        add(bucket, at: (json["timestamp"] as? String).flatMap(date(from:)), to: &contribution)
+    }
+
+    // Claude notes which files a terminal command changed, and by how many lines.
+    // shortcut: a command that changed over a hundred files copied them (a clone, another
+    // branch) and is left out; a smaller copy counts as written. Name them if that shows.
+    private func countTerminalEdits(_ json: [String: Any], into contribution: inout FileContribution) {
+        // The result of a command that failed is only text, and the note is beside it.
+        guard let edits = ((json["toolUseResult"] as? [String: Any])?["bashEditDiff"] ?? json["bashEditDiff"]) as? [String: Any],
+              let paths = edits["changedFiles"] as? [String], paths.count <= 100 else { return }
+        var bucket = DayBucket()
+        if let counts = edits["changedLines"] as? [Any], counts.count == paths.count {
+            for (path, count) in zip(paths, counts) { add(lines: number((count as? [String: Any])?["added"]), path: path, to: &bucket) }
+        } else {
+            for file in edits["files"] as? [[String: Any]] ?? [] {
+                let lines = (file["hunks"] as? [[String: Any]] ?? []).flatMap { $0["lines"] as? [String] ?? [] }
+                add(lines: lines.filter { $0.hasPrefix("+") }.count, path: file["filePath"] as? String ?? "", to: &bucket)
+            }
+        }
+        guard !bucket.linesByLanguage.isEmpty else { return }
         add(bucket, at: (json["timestamp"] as? String).flatMap(date(from:)), to: &contribution)
     }
 
@@ -339,10 +361,14 @@ class Scanner {
 
     func addLines(_ text: String?, path: String, into bucket: inout DayBucket) {
         guard let text = text, !text.isEmpty else { return }
-        let ext = (path as NSString).pathExtension.lowercased()
-        guard !ext.isEmpty else { return }
-        let lines = text.utf8.reduce(1) { $1 == 10 ? $0 + 1 : $0 }
-        bucket.linesByLanguage[ext, default: 0] += lines
+        add(lines: text.utf8.reduce(1) { $1 == 10 ? $0 + 1 : $0 }, path: path, to: &bucket)
+    }
+
+    func add(lines: Int, path: String, to bucket: inout DayBucket) {
+        // A package manager writes its lock file, thousands of lines at a time.
+        guard lines > 0, !["-lock.json", "-lock.yaml"].contains(where: path.hasSuffix) else { return }
+        let kind = (path as NSString).pathExtension.lowercased()
+        if !kind.isEmpty { bucket.linesByLanguage[kind, default: 0] += lines }
     }
 
     func number(_ value: Any?) -> Int {

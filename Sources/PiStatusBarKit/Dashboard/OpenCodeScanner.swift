@@ -80,9 +80,4 @@ final class OpenCodeScanner: Scanner {
     }
 
     private func json(_ text: String) -> Any? { text.isEmpty ? nil : try? JSONSerialization.jsonObject(with: Data(text.utf8)) }
-
-    private func add(lines: Int, path: String, to bucket: inout DayBucket) {
-        let kind = (path as NSString).pathExtension.lowercased()
-        if lines > 0, !kind.isEmpty { bucket.linesByLanguage[kind, default: 0] += lines }
-    }
 }

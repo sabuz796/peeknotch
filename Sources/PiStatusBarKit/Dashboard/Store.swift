@@ -81,6 +81,14 @@ final class DashboardStore {
             cursors[path] = nil
             partial = true // all of them in the first pass
         }
+        // Saved before terminal edits counted: Claude's files are read once more. The
+        // numbers stay until then, and for good where the file is gone.
+        if cache.terminalEdits == nil {
+            for path in cursors.keys where (contributions[path] ?? archive[path])?.agent == .claude {
+                cursors[path] = nil
+                partial = true
+            }
+        }
         rebuild()
         let loaded = lastPassSnapshot
         DispatchQueue.main.async { [weak self] in self?.snapshot = loaded }
@@ -293,6 +301,7 @@ final class DashboardStore {
                                    range: range,
                                    shown: shown,
                                    partial: partial,
+                                   terminalEdits: true,
                                    savedAt: Date(),
                                    cursors: cursors,
                                    contributions: contributions,

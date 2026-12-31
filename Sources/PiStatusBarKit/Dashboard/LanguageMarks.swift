@@ -24,7 +24,7 @@ enum LanguageMarks {
     // One table per language: its bundled vector mark if there is one, and
     // the SF Symbol every caller falls back to. Keys are lowercased language
     // names as languageName(forExtension:) produces them. Anything missing
-    // gets the generic "doc".
+    // gets the code symbol.
     private static let iconFor: [String: (asset: String?, symbol: String)] = [
         "typescript": ("typescript", "curlybraces"),
         "javascript": ("javascript", "curlybraces"),
@@ -45,7 +45,6 @@ enum LanguageMarks {
         "java": ("java", "chevron.left.forwardslash.chevron.right"),
         "ruby": ("ruby", "chevron.left.forwardslash.chevron.right"),
         "sql": (asset: nil, symbol: "cylinder"),
-        "text": (asset: nil, symbol: "doc.plaintext"),
     ]
 
     // A model's mark by the family in its name, whoever serves it. The first
@@ -67,7 +66,7 @@ enum LanguageMarks {
     private static var tintCache: [String: NSImage] = [:]
 
     static func symbol(for language: String) -> String {
-        iconFor[language.lowercased()]?.symbol ?? "doc"
+        iconFor[language.lowercased()]?.symbol ?? "chevron.left.forwardslash.chevron.right"
     }
 
     static func mark(for language: String) -> Mark? {

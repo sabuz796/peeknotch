@@ -181,7 +181,10 @@ the history in the background and caches the result, so opening it is fast.
 With more than one agent on, **All** adds them up: orange is Claude, blue is Pi, violet is Codex, light grey is OpenCode, green is Antigravity, and hovering a day or
 a row gives each one's part. The other buttons show one alone; when their names do not fit, they show only the logos. Cost is Pi's and OpenCode's only, because the Claude, Codex and Antigravity plans
 have no price per token.
-**Languages** counts the lines written with the tools for editing files, not files changed with terminal commands.
+**Languages** counts the lines an agent wrote with its tools for editing files. For Claude it also counts the lines its terminal
+commands added, which only Claude writes down. A command that changed more than 100 files is taken as a copy and left out, and so
+are lock files. Files that are not written in a language, such as pictures, settings and plain text, are not listed.
+Read the numbers as a good estimate.
 Codex packs its older logs in a format PeekNotch does not read: what the Dashboard has counted stays, but sessions packed before
 PeekNotch first saw them are missing.
 

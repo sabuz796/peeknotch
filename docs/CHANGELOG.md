@@ -18,7 +18,7 @@ Versions are tags on this repository. Only released versions are listed here, ne
 - **Sessions** in the ⋯ menu shows what is installed, each with its logo. What is not is grey, and the last one that is on stays on: with only Claude Code, you could turn off everything and the app quit.
 - The whole app is now black like the notch, in light mode too. The bot in the menu bar still follows the menu bar.
 - The Dashboard's **Today** has a graph too: your tokens hour by hour. It was left out before, because one day made one column.
-- The Dashboard's **Languages** list says why it is empty when an agent changed files only with terminal commands. Those lines are not counted.
+- The Dashboard's **Languages** list also counts the lines Claude adds with terminal commands. For the other agents these are not counted, and an empty list says so. Only languages are listed, no longer file types such as `plist` or `svg`. The first start reads Claude's history once more for this.
 - The Dashboard's Tools list puts the most used tool first; it was sorted by name.
 - The Dashboard says **Reading your history** during its first count. It said 0 tokens until that was done.
 - The Dashboard's graph has every day where the clocks change at midnight, as in Egypt or Chile. For a week each year it was empty or lacked today.

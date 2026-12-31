@@ -81,8 +81,9 @@ func buildSnapshot(_ contributions: [FileContribution], range: StatsRange,
                 if toolNames[key] == nil || name != key { toolNames[key] = name }
             }
             for (ext, lines) in bucket.linesByLanguage {
-                languages[languageName(forExtension: ext), default: Accumulator()].count += lines
-                languages[languageName(forExtension: ext)]?.parts[agent, default: 0] += lines
+                guard let name = languageName(forExtension: ext) else { continue }
+                languages[name, default: Accumulator()].count += lines
+                languages[name]?.parts[agent, default: 0] += lines
             }
 
             var dayEntry = days[day] ?? Accumulator()
@@ -187,15 +188,18 @@ private func series(_ days: [String: Accumulator], cutoff: String?, now: Date) -
     return result
 }
 
-func languageName(forExtension ext: String) -> String {
+// nil for a file that is not written in a language, such as a picture or settings.
+// shortcut: a language not named here does not show. Its lines are saved, so it does
+// with all of them once it is added.
+func languageName(forExtension ext: String) -> String? {
     switch ext {
     case "swift": return "Swift"
-    case "ts", "tsx": return "TypeScript"
+    case "ts", "tsx", "mts", "cts": return "TypeScript"
     case "js", "jsx", "mjs", "cjs": return "JavaScript"
-    case "py": return "Python"
+    case "py", "pyi": return "Python"
     case "md", "mdx": return "Markdown"
-    case "json": return "JSON"
-    case "sh", "bash", "zsh": return "Shell"
+    case "json", "jsonc": return "JSON"
+    case "sh", "bash", "zsh", "fish": return "Shell"
     case "html", "htm": return "HTML"
     case "css": return "CSS"
     case "yml", "yaml": return "YAML"
@@ -208,7 +212,40 @@ func languageName(forExtension ext: String) -> String {
     case "rb": return "Ruby"
     case "toml": return "TOML"
     case "xml": return "XML"
-    case "txt", "text": return "Text"
-    default: return ext.isEmpty ? "Other" : ext
+    case "kt", "kts": return "Kotlin"
+    case "php": return "PHP"
+    case "cs": return "C#"
+    case "fs": return "F#"
+    case "vb": return "Visual Basic"
+    case "dart": return "Dart"
+    case "m", "mm": return "Objective-C"
+    case "metal": return "Metal"
+    case "astro": return "Astro"
+    case "vue": return "Vue"
+    case "svelte": return "Svelte"
+    case "scss", "sass": return "Sass"
+    case "less": return "Less"
+    case "lua": return "Lua"
+    case "r": return "R"
+    case "jl": return "Julia"
+    case "scala": return "Scala"
+    case "groovy", "gradle": return "Groovy"
+    case "clj": return "Clojure"
+    case "ex", "exs": return "Elixir"
+    case "erl": return "Erlang"
+    case "hs": return "Haskell"
+    case "ml": return "OCaml"
+    case "zig": return "Zig"
+    case "nim": return "Nim"
+    case "pl": return "Perl"
+    case "ps1": return "PowerShell"
+    case "bat", "cmd": return "Batch"
+    case "applescript": return "AppleScript"
+    case "asm", "s": return "Assembly"
+    case "sol": return "Solidity"
+    case "graphql", "gql": return "GraphQL"
+    case "tf": return "Terraform"
+    case "tex": return "LaTeX"
+    default: return nil
     }
 }
